@@ -12,6 +12,12 @@ export interface SimulatedFeedReading extends FeedReading {
   readonly dataSource: SimulatedDataSourceMetadata;
 }
 
+export interface TripSimulationOverride {
+  readonly delayMin: number;
+  readonly lastUpdateAt: string;
+  readonly leg2DelayMin?: number;
+}
+
 const DEFAULT_FALLBACK_DELAYS_MIN: readonly number[] = [2, 6, 11, 18, 4];
 
 function computeDeterministicServiceDelay(serviceId: string): number {
@@ -23,20 +29,39 @@ function computeDeterministicServiceDelay(serviceId: string): number {
 }
 
 export class SimulatedFeedProvider implements FeedProvider {
+  private readonly tripOverrides = new Map<string, TripSimulationOverride>();
+
+  setTripSimulation(tripId: string, override: TripSimulationOverride): void {
+    parseTimezoneAwareTimestamp(override.lastUpdateAt, "lastUpdateAt");
+    this.tripOverrides.set(tripId, override);
+  }
+
+  getTripSimulation(tripId: string): TripSimulationOverride | undefined {
+    return this.tripOverrides.get(tripId);
+  }
+
+  clearTripSimulation(tripId: string): void {
+    this.tripOverrides.delete(tripId);
+  }
+
   getFeedReading(query: FeedQuery): SimulatedFeedReading {
     const nowMs = resolveNowTimestamp(query.now);
     const nowIso = new Date(nowMs).toISOString();
+    const tripOverride = query.tripId ? this.tripOverrides.get(query.tripId) : undefined;
 
     const preset = query.scenarioId
       ? SCENARIO_PRESETS.find((item) => item.id === query.scenarioId)
-      : SCENARIO_PRESETS.find(
-          (item) =>
-            item.journey.leg1.serviceId === query.leg1ServiceId &&
-            item.journey.leg2.serviceId === query.leg2ServiceId
-        );
+      : query.tripId
+        ? undefined
+        : SCENARIO_PRESETS.find(
+            (item) =>
+              item.journey.leg1.serviceId === query.leg1ServiceId &&
+              item.journey.leg2.serviceId === query.leg2ServiceId
+          );
 
     const lastUpdateAt =
       query.lastUpdateAtOverride ??
+      tripOverride?.lastUpdateAt ??
       preset?.lastUpdateAt ??
       new Date(nowMs - 2 * 60_000).toISOString();
 
@@ -44,11 +69,14 @@ export class SimulatedFeedProvider implements FeedProvider {
     const dataAgeMin = Math.max(0, minutesBetween(nowMs, lastUpdateMs));
     const isStale = dataAgeMin >= STALE_DATA_THRESHOLD_MINUTES;
 
-    const leg1DelayMin = preset
-      ? preset.journey.leg1.estimatedDelayMin
-      : computeDeterministicServiceDelay(query.leg1ServiceId);
+    const leg1DelayMin =
+      tripOverride?.delayMin ??
+      preset?.journey.leg1.estimatedDelayMin ??
+      query.fallbackDelayMin ??
+      computeDeterministicServiceDelay(query.leg1ServiceId);
 
-    const leg2DelayMin = preset ? preset.journey.leg2.estimatedDelayMin : 0;
+    const leg2DelayMin =
+      tripOverride?.leg2DelayMin ?? preset?.journey.leg2.estimatedDelayMin ?? 0;
 
     return {
       leg1DelayMin,

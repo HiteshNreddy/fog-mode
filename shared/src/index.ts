@@ -119,29 +119,80 @@ export interface HealthResponse {
   readonly timestamp: string;
 }
 
-export interface SubscribeAlertRequest {
-  readonly email: string;
+export type AlertTransitionType =
+  | "ESCALATION_TO_AT_RISK"
+  | "ESCALATION_TO_MISSED"
+  | "RECOVERY_TO_SAFE"
+  | "RECOVERY_TO_AT_RISK";
+
+export type NotificationStatus = "RECORDED_LOCAL" | "SUPPRESSED_DUPLICATE";
+
+export interface AlertEventRecord {
+  readonly alertId: string;
+  readonly tripId: string;
+  readonly idempotencyKey: string;
+  readonly previousState: RiskState;
+  readonly currentState: RiskState;
+  readonly transitionType: AlertTransitionType;
+  readonly summary: string;
+  readonly notificationStatus: NotificationStatus;
+  readonly notificationDetail: string;
+  readonly dataSourceMode: "DEMO_SIMULATED";
+  readonly createdAt: string;
+}
+
+export interface TripRecord {
+  readonly tripId: string;
   readonly journey: JourneyInput;
   readonly scenarioId?: string;
+  readonly alertEmail?: string;
+  readonly currentDelayMin: number;
+  readonly active: boolean;
+  readonly stateEpoch: number;
+  readonly assessment: EvaluateJourneyResponse;
+  readonly createdAt: string;
+  readonly updatedAt: string;
 }
 
-export interface AlertTransitionRecord {
-  readonly watchId: string;
-  readonly dedupeKey: string;
-  readonly previousState: RiskState | null;
-  readonly currentState: RiskState;
-  readonly alertDispatched: boolean;
-  readonly deduplicated: boolean;
+export interface CreateTripRequest {
+  readonly journey: JourneyInput;
+  readonly scenarioId?: string;
+  readonly alertEmail?: string;
+  readonly now?: string;
+  readonly lastUpdateAt?: string;
 }
 
-export interface SubscribeAlertResponse {
-  readonly watchId: string;
-  readonly email: string;
-  readonly dedupeKey: string;
-  readonly initialState: RiskState;
-  readonly alertDispatched: boolean;
+export interface SimulateTripRequest {
+  readonly delayMin: number;
+  readonly feedAgeMin?: number;
+  readonly lastUpdateAt?: string;
+  readonly now?: string;
+}
+
+export interface TripResponse {
+  readonly trip: TripRecord;
+  readonly alerts: readonly AlertEventRecord[];
+  readonly dataSource: DataSourceMetadata;
+}
+
+export interface TripsListResponse {
+  readonly trips: readonly TripRecord[];
+  readonly dataSource: DataSourceMetadata;
+}
+
+export interface SimulateTripResponse {
+  readonly trip: TripRecord;
+  readonly alertEmitted: AlertEventRecord | null;
   readonly deduplicated: boolean;
-  readonly message: string;
+  readonly dataSource: DataSourceMetadata;
+}
+
+export interface MonitorRunResult {
+  readonly evaluatedCount: number;
+  readonly transitionsDetected: number;
+  readonly alertsRecorded: number;
+  readonly duplicatesSuppressed: number;
+  readonly evaluatedAt: string;
   readonly dataSource: DataSourceMetadata;
 }
 

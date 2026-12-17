@@ -171,9 +171,9 @@ function validateJourney(journey: JourneyInput, currentDelayMin: number): {
   const arrival1Ms = parseTimezoneAwareTimestamp(leg1.scheduledTime, "leg1.scheduledTime");
   const departure2Ms = parseTimezoneAwareTimestamp(leg2.scheduledTime, "leg2.scheduledTime");
 
-  if (departure2Ms < arrival1Ms) {
+  if (departure2Ms <= arrival1Ms) {
     throw new RiskValidationError(
-      "leg2.scheduledTime must not be earlier than leg1.scheduledTime."
+      "leg2.scheduledTime must be strictly after leg1.scheduledTime."
     );
   }
 

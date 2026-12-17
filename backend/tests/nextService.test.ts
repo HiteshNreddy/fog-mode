@@ -74,4 +74,35 @@ describe("nextService", () => {
 
     expect(next).toBeNull();
   });
+
+  it("requires predictedArrival + transferNeededMin, skipping trains that depart too soon after arrival", () => {
+    const tight = SCENARIO_PRESETS.find((s) => s.id === "tight-connection")!;
+    // predictedArrival1 = 09:30Z, Leg 1 platform = "1".
+    // FM-210 departs 09:50Z on platform "4" (different=8 + user=4 = 12 min -> ready 09:42Z -> +8 min slack).
+    // If we insert a fixture departing 09:35Z on platform "4", it is after predictedArrival (09:30Z)
+    // but BEFORE ready-to-board (09:42Z), so it must be skipped!
+    const customTimetable = [
+      {
+        serviceId: "FM-TOO-CLOSE",
+        lineName: "Northpine Regional",
+        origin: "Frostwick Junction",
+        destination: "Northpine Terminal",
+        scheduledDeparture: "2026-12-17T09:35:00Z",
+        scheduledArrival: "2026-12-17T10:20:00Z",
+        platform: "4",
+        dataMode: "DEMO_SIMULATED" as const
+      },
+      ...DEMO_TIMETABLE
+    ];
+
+    const next = findNextFeasibleService({
+      journey: tight.journey,
+      predictedArrival1: "2026-12-17T09:30:00Z",
+      uncertaintyMin: 2,
+      timetable: customTimetable
+    });
+
+    expect(next?.service.serviceId).toBe("FM-210");
+    expect(next?.slackMin).toBe(8);
+  });
 });

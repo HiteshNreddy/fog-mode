@@ -9,7 +9,7 @@ Every feed-backed response includes a `dataSource` block:
 ```json
 {
   "mode": "DEMO_SIMULATED",
-  "label": "Simulated Rail Telemetry",
+  "label": "Simulated Rail Telemetry (Demo Fixture)",
   "lastUpdateAt": "2026-12-17T08:06:00.000Z",
   "fetchedAt": "2026-12-17T08:30:00.000Z",
   "dataAgeMin": 24,
@@ -17,31 +17,46 @@ Every feed-backed response includes a `dataSource` block:
 }
 ```
 
-- `mode` MUST be `"DEMO_SIMULATED"` whenever simulated fixtures or delay injectors are used.
+- `mode` MUST be `"DEMO_SIMULATED"` whenever simulated feeds or fixtures are used.
 
-## Planned Endpoints
+## Implemented Backend Endpoints (Milestone 3)
 
 ### `GET /health`
-Returns service status, active data mode (`DEMO_SIMULATED`), and server timestamp.
+Returns service health (`status: "ok"`), active data mode (`DEMO_SIMULATED`), and ISO timestamp.
 
 ### `GET /scenarios`
 Returns the five preset two-leg journeys (`clear-morning`, `tight-connection`, `heavy-delay`, `old-observation`, `no-backup-service`) with `dataSource.mode = "DEMO_SIMULATED"`.
 
-### `POST /evaluate`
-Evaluates a two-leg connection.
+### `POST /trips`
+Creates a tracked two-leg trip, validates all inputs and timestamps, queries the feed provider, evaluates connection risk + next feasible service, and persists the trip (`201 Created`).
 
-- **Request:** `EvaluateJourneyRequest` (`journey`, optional `scenarioId`, optional `lastUpdateAt`).
-- **Response:** `EvaluateJourneyResponse`:
-  - `state`: `"SAFE" | "AT_RISK" | "MISSED"`
-  - `summary`: Human-readable verdict
-  - `margins`: `RiskMarginBreakdown` (`platformRelation`, `platformBufferMin`, `userBufferMin`, `transferNeededMin`, `predictedArrival1`, `dataAgeMin`, `uncertaintyMin`, `slackMin`, `bestCaseSlackMin`, `worstCaseSlackMin`)
-  - `reasons`: `RiskReason[]`
-  - `nextFeasibleService`: `NextServiceRecommendation | null`
-  - `dataSource`: `DataSourceMetadata`
+- **Request:** `CreateTripRequest` (`journey`, optional `scenarioId`, optional `alertEmail`, optional `now`, optional `lastUpdateAt`)
+- **Response:** `TripResponse` (`trip`, `alerts`, `dataSource`)
 
-### `POST /alerts/subscribe`
-Registers an email alert watch for a two-leg journey.
+### `GET /trips`
+Lists all active persisted trips (`200 OK`, `TripsListResponse`).
 
-- **Request:** `SubscribeAlertRequest` (`email`, `journey`, optional `scenarioId`).
-- **Response:** `SubscribeAlertResponse` (`watchId`, `email`, `dedupeKey`, `initialState`, `alertDispatched`, `deduplicated`, `message`, `dataSource`).
-- Duplicate alerts for the same journey, service date, Leg 2 service, and risk state are suppressed idempotently.
+### `GET /trips/:tripId`
+Retrieves a persisted trip and its recorded alert transition events (`200 OK`, or `404 TRIP_NOT_FOUND`).
+
+### `POST /trips/:tripId/simulate`
+Applies a simulated delay (and optional `feedAgeMin` or `lastUpdateAt`) to the simulated feed, recalculates risk immediately, evaluates alert state transitions, and updates the persisted trip (`200 OK`, `400` on invalid delay/input, `404` if missing).
+
+- **Request:** `SimulateTripRequest` (`delayMin >= 0`, optional `feedAgeMin >= 0`, optional `lastUpdateAt`, optional `now`)
+- **Response:** `SimulateTripResponse` (`trip`, `alertEmitted`, `deduplicated`, `dataSource`)
+
+### `POST /monitor/run`
+Executes the monitor handler across all active trips, recalculating risk and recording any new state-transition alerts idempotently (`200 OK`, `MonitorRunResult`).
+
+## Error Format
+
+All errors return consistent JSON (`ApiErrorResponse`) with appropriate HTTP status codes (`400`, `404`, `405`, `500`):
+
+```json
+{
+  "error": {
+    "code": "INVALID_INPUT",
+    "message": "delayMin must be a finite number >= 0."
+  }
+}
+```

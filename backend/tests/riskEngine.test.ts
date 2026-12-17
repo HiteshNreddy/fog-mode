@@ -243,5 +243,16 @@ describe("riskEngine", () => {
         now: "2026-12-17T08:15:00Z"
       })
     ).toThrow(RiskValidationError);
+
+    expect(() =>
+      evaluateConnectionRisk({
+        journey: makeJourney({
+          arrival1: "2026-12-17T09:00:00Z",
+          departure2: "2026-12-17T09:00:00Z"
+        }),
+        lastUpdateAt: "2026-12-17T08:14:00Z",
+        now: "2026-12-17T08:15:00Z"
+      })
+    ).toThrow(RiskValidationError);
   });
 });
