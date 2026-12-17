@@ -1,0 +1,20 @@
+{
+  "name": "fog-mode",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Fog Mode — risk-aware two-train connection assistant",
+  "type": "module",
+  "workspaces": [
+    "shared",
+    "backend",
+    "frontend"
+  ],
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "typecheck": "npm run build -w @fog-mode/shared && npm run typecheck -w @fog-mode/backend && npm run typecheck -w @fog-mode/frontend",
+    "test": "npm run test --workspaces --if-present",
+    "build": "npm run build -w @fog-mode/shared && npm run build -w @fog-mode/backend && npm run build -w @fog-mode/frontend"
+  }
+}

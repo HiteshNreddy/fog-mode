@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+build/
+*.tsbuildinfo
+
+# Vite / Frontend
+.vite/
+frontend/dist-ssr/
+
+# AWS / SAM
+.aws-sam/
+samconfig.toml
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# Test & Coverage
+coverage/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
