@@ -1,38 +1,121 @@
 :root {
-  /* Editorial winter surfaces & borders */
-  --fm-sky-canvas: #eaf3fb;
-  --fm-surface: #ffffff;
-  --fm-surface-subtle: #f4f9fe;
-  --fm-border: #c7dcf0;
+  /* ==========================================================================
+     Fog Mode — Winter Hacks Editorial Design Tokens
+     Breakpoints (reference): sm: 40rem (640px), md: 56rem (896px), lg: 72rem (1152px)
+     ========================================================================== */
 
-  /* Deep navy typography */
-  --fm-ink-primary: #0b1f3a;
-  --fm-ink-secondary: #3a5270;
+  /* Brand & Accent Colours */
+  --fm-color-primary: #091529; /* Deep Midnight Navy */
+  --fm-color-primary-hover: #13294b;
+  --fm-color-secondary: #2c435f; /* Muted Slate */
+  --fm-color-accent: #155eef; /* Electric Blue */
+  --fm-color-accent-hover: #1048c4;
+  --fm-color-accent-soft: #e6effd;
 
-  /* Electric blue accent */
-  --fm-accent: #1d63ed;
-  --fm-accent-ink: #ffffff;
+  /* Winter Sky & Layered Environment */
+  --fm-sky-top: #b3ddfa;
+  --fm-sky-mid: #cbe8fc;
+  --fm-sky-light: #dff1fd;
+  --fm-bg-canvas: #ffffff;
+  --fm-bg-soft-band: #f4f8fc;
+  --fm-bg-header: #ffffff;
+  --fm-snow-white: #ffffff;
+  --fm-snow-shadow: rgba(46, 86, 128, 0.34);
 
-  /* Typography roles */
-  --fm-font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --fm-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-}
+  /* Warm Chai-Inspired Seasonal Accents (used sparingly) */
+  --fm-chai-ink: #7d3c11;
+  --fm-chai-accent: #a6541c;
+  --fm-chai-soft: #fbf1e7;
+  --fm-chai-border: #dfc0a3;
 
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-}
+  /* Content Surfaces */
+  --fm-surface-primary: #ffffff;
+  --fm-surface-elevated: #ffffff;
+  --fm-surface-frosted: rgba(255, 255, 255, 0.96);
+  --fm-surface-icy: #f1f7fd;
+  --fm-surface-muted: #e2edf8;
 
-html,
-body {
-  margin: 0;
-  min-height: 100dvh;
-  background-color: var(--fm-sky-canvas);
-  color: var(--fm-ink-primary);
-  font-family: var(--fm-font-sans);
-}
+  /* Text Hierarchy (WCAG AA+ >= 4.5:1 verified) */
+  --fm-text-primary: #091529;
+  --fm-text-secondary: #2c435f;
+  --fm-text-muted: #455e7a;
+  --fm-text-inverse: #ffffff;
 
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
+  /* Semantic Status Colours: SAFE (Muted Pine Green) */
+  --fm-safe-text: #134e38;
+  --fm-safe-bg: #eaf5f0;
+  --fm-safe-border: #9fd0bc;
+  --fm-safe-indicator: #1d7654;
+
+  /* Semantic Status Colours: AT_RISK (Restrained Amber) */
+  --fm-risk-text: #733f06;
+  --fm-risk-bg: #fdf4e4;
+  --fm-risk-border: #e5c188;
+  --fm-risk-indicator: #b56509;
+
+  /* Semantic Status Colours: MISSED (Restrained Crimson) */
+  --fm-missed-text: #821b25;
+  --fm-missed-bg: #fceeee;
+  --fm-missed-border: #e3a7ad;
+  --fm-missed-indicator: #b72835;
+
+  /* Borders & Dividers */
+  --fm-border-subtle: #d9e6f2;
+  --fm-border-default: #a8cbe8;
+  --fm-border-strong: #1e375a;
+  --fm-focus-ring: #155eef;
+
+  /* Typography Families */
+  --fm-font-editorial: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+  --fm-font-sans: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+  --fm-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Typography Scale */
+  --fm-text-xs: 0.75rem;
+  --fm-text-sm: 0.875rem;
+  --fm-text-base: 1rem;
+  --fm-text-lg: 1.125rem;
+  --fm-text-xl: 1.375rem;
+  --fm-text-2xl: clamp(1.5rem, 2.5vw, 2.125rem);
+  --fm-text-display: clamp(2.125rem, 4.1vw, 3.25rem);
+
+  /* Line Heights */
+  --fm-leading-display: 1.02;
+  --fm-leading-tight: 1.15;
+  --fm-leading-snug: 1.35;
+  --fm-leading-normal: 1.55;
+
+  /* Spacing Scale */
+  --fm-space-1: 0.25rem;
+  --fm-space-2: 0.5rem;
+  --fm-space-3: 0.75rem;
+  --fm-space-4: 1rem;
+  --fm-space-5: 1.25rem;
+  --fm-space-6: 1.5rem;
+  --fm-space-8: 2rem;
+  --fm-space-10: 2.5rem;
+  --fm-space-12: 3rem;
+
+  /* Border Radii */
+  --fm-radius-none: 0px;
+  --fm-radius-sm: 4px;
+  --fm-radius-md: 8px;
+  --fm-radius-pill: 9999px;
+
+  /* Shadows */
+  --fm-shadow-none: none;
+  --fm-shadow-xs: 0 2px 6px rgba(9, 21, 41, 0.05);
+  --fm-shadow-sm: 0 8px 24px rgba(19, 64, 116, 0.09);
+
+  /* Z-index Scale */
+  --fm-z-base: 0;
+  --fm-z-sky-snow: 1;
+  --fm-z-content: 5;
+  --fm-z-sticky: 10;
+  --fm-z-nav: 20;
+  --fm-z-skip: 30;
+
+  /* Layout Constraints */
+  --fm-container-max: 72rem;
+  --fm-touch-min: 44px;
 }
