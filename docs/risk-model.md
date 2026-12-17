@@ -4,51 +4,45 @@
 
 Determine whether a traveller can make a two-train connection (`Leg 1 -> Transfer -> Leg 2`), quantify uncertainty caused by stale telemetry, explain why a connection is risky, and recommend the next feasible service.
 
-## Inputs
+## Inputs & Validation
 
-- **Leg 1:** `serviceId`, `origin`, `destination` (transfer hub), `scheduledArrival` (ISO timestamp), `estimatedDelayMinutes` (`>= 0`).
-- **Leg 2:** `serviceId`, `origin` (transfer hub), `destination`, `scheduledDeparture` (ISO timestamp), `estimatedDelayMinutes` (`>= 0`).
-- **Transfer Parameters:**
-  - `minTransferMinutes`: Station minimum walking/platform-change time (default e.g. `6` min).
-  - `safetyBufferMinutes`: Additional cushion separating comfortable connections from borderline ones (default e.g. `4` min).
-- **Data Freshness:**
-  - `feedAgeSeconds`: Age of the latest telemetry reading.
-  - `staleThresholdSeconds`: Threshold beyond which telemetry is considered stale (e.g. `120` s).
+- **Leg 1:** `serviceId`, `lineName`, `origin`, `destination` (transfer hub), `scheduledTime` (timezone-aware ISO-8601 arrival timestamp), `estimatedDelayMin` (`>= 0`), optional `platform`.
+- **Leg 2:** `serviceId`, `lineName`, `origin` (transfer hub, must match `leg1.destination`), `destination`, `scheduledTime` (timezone-aware ISO-8601 departure timestamp), `estimatedDelayMin` (`>= 0`), optional `platform`.
+- **User Transfer Buffer:** `userBufferMin` (`>= 0`).
+- **Timestamps:** `now` and `lastUpdateAt` must be valid timezone-aware ISO-8601 timestamps (explicit `Z` or `±HH:MM` offset).
 
-## Derived Margins
+## Platform Buffer
 
-1. **Estimated Leg 1 Arrival:**
-   `estimatedLeg1Arrival = leg1.scheduledArrival + leg1.estimatedDelayMinutes`
-2. **Estimated Leg 2 Departure:**
-   `estimatedLeg2Departure = leg2.scheduledDeparture + leg2.estimatedDelayMinutes`
-3. **Nominal Transfer Margin (minutes):**
-   `nominalMarginMinutes = (estimatedLeg2Departure - estimatedLeg1Arrival) / 60_000`
-4. **Staleness Uncertainty Penalty (minutes):**
-   - `feedAgeSeconds <= 120`: `0` min (Fresh)
-   - `121 <= feedAgeSeconds <= 300`: `3` min (Slightly stale)
-   - `feedAgeSeconds > 300`: `6` min (Stale / Foggy telemetry)
-5. **Pessimistic Transfer Margin (minutes):**
-   `pessimisticMarginMinutes = nominalMarginMinutes - uncertaintyMinutes`
+| Platform Relationship | Buffer |
+| :--- | :--- |
+| `same` (both platforms known and equal) | `3` minutes |
+| `different` (both platforms known and distinct) | `8` minutes |
+| `unknown` (either platform omitted) | `10` minutes |
+
+## Formula
+
+1. **Transfer Required:**
+   `transferNeededMin = userBufferMin + platformBufferMin`
+2. **Predicted Arrival (Leg 1):**
+   `predictedArrival = scheduledArrival1 + currentDelayMin`
+3. **Data Age (minutes):**
+   `dataAgeMin = max(0, minutesBetween(now, lastUpdateAt))`
+4. **Uncertainty (minutes):**
+   `uncertaintyMin = 2 + min(15, floor(dataAgeMin / 3))`
+5. **Nominal Connection Slack (minutes):**
+   `slackMin = minutesBetween(scheduledDeparture2, predictedArrival + transferNeededMin)`
+6. **Uncertainty Bounds:**
+   - `bestCaseSlackMin = slackMin + uncertaintyMin`
+   - `worstCaseSlackMin = slackMin - uncertaintyMin`
 
 ## State Classification
 
 | State | Condition | Meaning |
 | :--- | :--- | :--- |
-| `MISSED` | `nominalMarginMinutes < minTransferMinutes` | Expected arrival leaves less than minimum transfer time. |
-| `AT_RISK` | `nominalMarginMinutes >= minTransferMinutes` **and** (`nominalMarginMinutes < minTransferMinutes + safetyBufferMinutes` **or** `pessimisticMarginMinutes < minTransferMinutes`) | Connection is tight or stale-data uncertainty could push it below minimum transfer time. |
-| `SAFE` | `pessimisticMarginMinutes >= minTransferMinutes + safetyBufferMinutes` | Both nominal and worst-case margins exceed minimum transfer plus safety buffer. |
-
-## Explainability
-
-Every assessment returns structured `RiskReason` entries covering:
-- Nominal transfer window vs. minimum required transfer time.
-- Leg 1 / Leg 2 delay impact in minutes.
-- Feed freshness and how many uncertainty minutes stale telemetry added.
+| `MISSED` | `bestCaseSlackMin <= 0` | Even under the optimistic bound, the connection cannot be made. |
+| `AT_RISK` | `bestCaseSlackMin > 0` and `worstCaseSlackMin <= 0` | Connection is tight or stale telemetry introduces uncertainty that crosses the threshold. Stale data alone never forces `MISSED`. |
+| `SAFE` | `worstCaseSlackMin > 0` | Even under the pessimistic bound, positive slack remains after transfer requirements. |
 
 ## Next Feasible Service
 
-When evaluating a connection (especially `AT_RISK` or `MISSED`), the engine scans the Leg 2 corridor timetable fixture for the earliest departure satisfying:
-
-`candidate.scheduledDeparture >= estimatedLeg1Arrival + minTransferMinutes + uncertaintyMinutes`
-
-If a service clears `minTransferMinutes` nominally but not with `uncertaintyMinutes`, it is marked as conditional/tentative so the traveller understands the stale-data caveat.
+Searches the demo timetable fixture (`dataMode: "DEMO_SIMULATED"`) for the earliest connecting service on the Leg 2 corridor (`origin -> destination`, excluding the current `leg2.serviceId`, departing after `leg2.scheduledTime`) with positive slack (`candidateSlackMin > 0`) after accounting for `predictedArrival` and the candidate's `transferNeededMin`. Returns `null` when no feasible service exists; never invents services.

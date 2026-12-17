@@ -1,0 +1,67 @@
+import type { SimulatedDataSourceMetadata } from "@fog-mode/shared";
+import {
+  minutesBetween,
+  parseTimezoneAwareTimestamp,
+  resolveNowTimestamp,
+  STALE_DATA_THRESHOLD_MINUTES
+} from "../core/riskEngine.js";
+import { SCENARIO_PRESETS } from "../data/scenarios.js";
+import type { FeedProvider, FeedQuery, FeedReading } from "./feedProvider.js";
+
+export interface SimulatedFeedReading extends FeedReading {
+  readonly dataSource: SimulatedDataSourceMetadata;
+}
+
+const DEFAULT_FALLBACK_DELAYS_MIN: readonly number[] = [2, 6, 11, 18, 4];
+
+function computeDeterministicServiceDelay(serviceId: string): number {
+  let hash = 0;
+  for (let i = 0; i < serviceId.length; i += 1) {
+    hash = (hash * 31 + serviceId.charCodeAt(i)) >>> 0;
+  }
+  return DEFAULT_FALLBACK_DELAYS_MIN[hash % DEFAULT_FALLBACK_DELAYS_MIN.length] ?? 4;
+}
+
+export class SimulatedFeedProvider implements FeedProvider {
+  getFeedReading(query: FeedQuery): SimulatedFeedReading {
+    const nowMs = resolveNowTimestamp(query.now);
+    const nowIso = new Date(nowMs).toISOString();
+
+    const preset = query.scenarioId
+      ? SCENARIO_PRESETS.find((item) => item.id === query.scenarioId)
+      : SCENARIO_PRESETS.find(
+          (item) =>
+            item.journey.leg1.serviceId === query.leg1ServiceId &&
+            item.journey.leg2.serviceId === query.leg2ServiceId
+        );
+
+    const lastUpdateAt =
+      query.lastUpdateAtOverride ??
+      preset?.lastUpdateAt ??
+      new Date(nowMs - 2 * 60_000).toISOString();
+
+    const lastUpdateMs = parseTimezoneAwareTimestamp(lastUpdateAt, "lastUpdateAt");
+    const dataAgeMin = Math.max(0, minutesBetween(nowMs, lastUpdateMs));
+    const isStale = dataAgeMin >= STALE_DATA_THRESHOLD_MINUTES;
+
+    const leg1DelayMin = preset
+      ? preset.journey.leg1.estimatedDelayMin
+      : computeDeterministicServiceDelay(query.leg1ServiceId);
+
+    const leg2DelayMin = preset ? preset.journey.leg2.estimatedDelayMin : 0;
+
+    return {
+      leg1DelayMin,
+      leg2DelayMin,
+      lastUpdateAt: new Date(lastUpdateMs).toISOString(),
+      dataSource: {
+        mode: "DEMO_SIMULATED",
+        label: "Simulated Rail Telemetry (Demo Fixture)",
+        lastUpdateAt: new Date(lastUpdateMs).toISOString(),
+        fetchedAt: nowIso,
+        dataAgeMin,
+        isStale
+      }
+    };
+  }
+}

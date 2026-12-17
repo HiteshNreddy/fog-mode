@@ -10,8 +10,9 @@ Every feed-backed response includes a `dataSource` block:
 {
   "mode": "DEMO_SIMULATED",
   "label": "Simulated Rail Telemetry",
-  "fetchedAt": "2026-12-17T13:50:00.000Z",
-  "feedAgeSeconds": 240,
+  "lastUpdateAt": "2026-12-17T08:06:00.000Z",
+  "fetchedAt": "2026-12-17T08:30:00.000Z",
+  "dataAgeMin": 24,
   "isStale": true
 }
 ```
@@ -24,22 +25,23 @@ Every feed-backed response includes a `dataSource` block:
 Returns service status, active data mode (`DEMO_SIMULATED`), and server timestamp.
 
 ### `GET /scenarios`
-Returns preset two-leg journeys (e.g., `SAFE`, stale-feed `AT_RISK`, and `MISSED`) plus available stations/corridors for quick demonstration.
+Returns the five preset two-leg journeys (`clear-morning`, `tight-connection`, `heavy-delay`, `old-observation`, `no-backup-service`) with `dataSource.mode = "DEMO_SIMULATED"`.
 
 ### `POST /evaluate`
 Evaluates a two-leg connection.
 
-- **Request:** `EvaluateJourneyRequest` (`leg1`, `leg2`, `minTransferMinutes`, optional `scenarioId` or simulated `feedAgeSeconds` override).
+- **Request:** `EvaluateJourneyRequest` (`journey`, optional `scenarioId`, optional `lastUpdateAt`).
 - **Response:** `EvaluateJourneyResponse`:
   - `state`: `"SAFE" | "AT_RISK" | "MISSED"`
-  - `margins`: `{ scheduledMinutes, nominalMinutes, pessimisticMinutes, uncertaintyMinutes, minTransferMinutes, safetyBufferMinutes }`
-  - `reasons`: `RiskReason[]` (human-readable explanations)
+  - `summary`: Human-readable verdict
+  - `margins`: `RiskMarginBreakdown` (`platformRelation`, `platformBufferMin`, `userBufferMin`, `transferNeededMin`, `predictedArrival1`, `dataAgeMin`, `uncertaintyMin`, `slackMin`, `bestCaseSlackMin`, `worstCaseSlackMin`)
+  - `reasons`: `RiskReason[]`
   - `nextFeasibleService`: `NextServiceRecommendation | null`
   - `dataSource`: `DataSourceMetadata`
 
 ### `POST /alerts/subscribe`
 Registers an email alert watch for a two-leg journey.
 
-- **Request:** `SubscribeAlertRequest` (`email`, `journey`, `minTransferMinutes`).
-- **Response:** `SubscribeAlertResponse` (`watchId`, `dedupeKey`, `status`, `initialState`, `alertDispatched`, `dataSource`).
+- **Request:** `SubscribeAlertRequest` (`email`, `journey`, optional `scenarioId`).
+- **Response:** `SubscribeAlertResponse` (`watchId`, `email`, `dedupeKey`, `initialState`, `alertDispatched`, `deduplicated`, `message`, `dataSource`).
 - Duplicate alerts for the same journey, service date, Leg 2 service, and risk state are suppressed idempotently.

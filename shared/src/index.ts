@@ -4,11 +4,15 @@ export type RiskState = (typeof RISK_STATES)[number];
 export const DATA_MODES = ["DEMO_SIMULATED", "LIVE"] as const;
 export type DataMode = (typeof DATA_MODES)[number];
 
+export const PLATFORM_RELATIONS = ["same", "different", "unknown"] as const;
+export type PlatformRelation = (typeof PLATFORM_RELATIONS)[number];
+
 export interface DataSourceMetadata {
   readonly mode: DataMode;
   readonly label: string;
+  readonly lastUpdateAt: string;
   readonly fetchedAt: string;
-  readonly feedAgeSeconds: number;
+  readonly dataAgeMin: number;
   readonly isStale: boolean;
 }
 
@@ -21,34 +25,37 @@ export interface TrainLegInput {
   readonly lineName: string;
   readonly origin: string;
   readonly destination: string;
-  /** ISO-8601 timestamp for Leg 1 arrival or Leg 2 departure */
+  /** Timezone-aware ISO-8601 timestamp (arrival for Leg 1, departure for Leg 2) */
   readonly scheduledTime: string;
-  readonly estimatedDelayMinutes: number;
+  readonly estimatedDelayMin: number;
   readonly platform?: string;
 }
 
 export interface JourneyInput {
   readonly leg1: TrainLegInput;
   readonly leg2: TrainLegInput;
-  readonly minTransferMinutes: number;
-  readonly safetyBufferMinutes?: number;
+  readonly userBufferMin: number;
 }
 
 export interface RiskMarginBreakdown {
-  readonly scheduledMinutes: number;
-  readonly nominalMinutes: number;
-  readonly pessimisticMinutes: number;
-  readonly uncertaintyMinutes: number;
-  readonly minTransferMinutes: number;
-  readonly safetyBufferMinutes: number;
+  readonly platformRelation: PlatformRelation;
+  readonly platformBufferMin: number;
+  readonly userBufferMin: number;
+  readonly transferNeededMin: number;
+  readonly predictedArrival1: string;
+  readonly dataAgeMin: number;
+  readonly uncertaintyMin: number;
+  readonly slackMin: number;
+  readonly bestCaseSlackMin: number;
+  readonly worstCaseSlackMin: number;
 }
 
 export type RiskReasonCode =
-  | "TRANSFER_MARGIN"
+  | "TRANSFER_REQUIREMENT"
   | "LEG1_DELAY"
-  | "LEG2_DELAY"
-  | "STALE_TELEMETRY"
-  | "MISSED_WINDOW";
+  | "DATA_UNCERTAINTY"
+  | "CONNECTION_SLACK"
+  | "MISSED_CONNECTION";
 
 export interface RiskReason {
   readonly code: RiskReasonCode;
@@ -64,11 +71,13 @@ export interface TimetableService {
   readonly scheduledDeparture: string;
   readonly scheduledArrival: string;
   readonly platform?: string;
+  readonly dataMode: "DEMO_SIMULATED";
 }
 
 export interface NextServiceRecommendation {
   readonly service: TimetableService;
-  readonly transferMarginMinutes: number;
+  readonly slackMin: number;
+  readonly transferNeededMin: number;
   readonly isTentativeDueToStaleData: boolean;
   readonly reason: string;
 }
@@ -76,7 +85,7 @@ export interface NextServiceRecommendation {
 export interface EvaluateJourneyRequest {
   readonly journey: JourneyInput;
   readonly scenarioId?: string;
-  readonly simulatedFeedAgeSeconds?: number;
+  readonly lastUpdateAt?: string;
 }
 
 export interface EvaluateJourneyResponse {
@@ -92,8 +101,9 @@ export interface ScenarioPreset {
   readonly id: string;
   readonly title: string;
   readonly description: string;
-  readonly expectedStateHint: RiskState;
-  readonly feedAgeSeconds: number;
+  readonly expectedState: RiskState;
+  readonly now: string;
+  readonly lastUpdateAt: string;
   readonly journey: JourneyInput;
 }
 
@@ -112,7 +122,7 @@ export interface HealthResponse {
 export interface SubscribeAlertRequest {
   readonly email: string;
   readonly journey: JourneyInput;
-  readonly simulatedFeedAgeSeconds?: number;
+  readonly scenarioId?: string;
 }
 
 export interface AlertTransitionRecord {

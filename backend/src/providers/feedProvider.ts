@@ -1,0 +1,20 @@
+import type { DataSourceMetadata } from "@fog-mode/shared";
+
+export interface FeedQuery {
+  readonly leg1ServiceId: string;
+  readonly leg2ServiceId: string;
+  readonly scenarioId?: string;
+  readonly now: string | Date;
+  readonly lastUpdateAtOverride?: string;
+}
+
+export interface FeedReading {
+  readonly leg1DelayMin: number;
+  readonly leg2DelayMin: number;
+  readonly lastUpdateAt: string;
+  readonly dataSource: DataSourceMetadata;
+}
+
+export interface FeedProvider {
+  getFeedReading(query: FeedQuery): Promise<FeedReading> | FeedReading;
+}
