@@ -8,6 +8,7 @@ import {
 } from "react";
 import type { DataMode } from "@fog-mode/shared";
 import { getPrefersReducedMotion } from "../lib/motion";
+import { Button } from "./Button";
 import { FogModeLogo } from "./FogModeLogo";
 import { WinterCursor } from "./WinterCursor";
 
@@ -20,8 +21,7 @@ export interface AppShellProps {
   readonly navItems: readonly NavItem[];
   readonly activeNavId: string;
   readonly onSelectNav: (id: string) => void;
-  readonly dataMode?: DataMode;
-  readonly onOpenDemoDrawer?: () => void;
+  readonly dataMode: DataMode;
   readonly children: ReactNode;
 }
 
@@ -29,8 +29,7 @@ export function AppShell({
   navItems,
   activeNavId,
   onSelectNav,
-  dataMode = "DEMO_SIMULATED",
-  onOpenDemoDrawer,
+  dataMode,
   children
 }: AppShellProps): React.JSX.Element {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -142,6 +141,15 @@ export function AppShell({
                 </div>
               </div>
 
+              <div className="fm-partner-lockup" aria-label="Event partner branding">
+                <img
+                  src="/branding/wemakedevs-logo.png"
+                  alt="WeMakeDevs partner logo for AWS Winter Hacks"
+                  className="fm-partner-logo"
+                />
+                <span className="fm-partner-label">Built for Winter Hacks</span>
+              </div>
+
               <nav
                 id={navId}
                 className="fm-nav"
@@ -183,18 +191,15 @@ export function AppShell({
             </div>
 
             <div className="fm-masthead-actions">
-              <button
-                type="button"
-                className="fm-demo-pill"
-                data-live={dataMode === "LIVE_RAILKIT" ? "true" : "false"}
-                onClick={onOpenDemoDrawer}
-                title="Open demo delay simulator"
+              <span className="fm-mode-tag tabular-nums">{dataMode}</span>
+              <Button
+                variant="primary"
+                size="sm"
+                className="fm-header-cta"
+                onClick={() => handleNavClick("specimen")}
               >
-                <span className="fm-demo-pill__dot" aria-hidden="true" />
-                <span>
-                  {dataMode === "LIVE_RAILKIT" ? "Live data · RailKit" : "Demo data · Simulated"}
-                </span>
-              </button>
+                Design Specimen
+              </Button>
               <button
                 type="button"
                 className="fm-menu-toggle"
@@ -216,13 +221,11 @@ export function AppShell({
 
       <footer className="fm-footer">
         <div className="fm-footer-inner">
-          <span>Fog Mode · Winter Rail Connection Assistant</span>
           <span>
-            {dataMode === "LIVE_RAILKIT"
-              ? "Live data · RailKit running status"
-              : dataMode === "DEMO_SIMULATED"
-                ? "Demo data · Simulated timetable"
-                : dataMode}
+            Fog Mode · Two-Train Connection Risk Assistant · Built for WeMakeDevs × AWS Winter Hacks
+          </span>
+          <span className="tabular-nums">
+            DATA MODE: {dataMode} · Illustrative demo fixtures only
           </span>
         </div>
       </footer>

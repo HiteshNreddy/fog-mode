@@ -14,27 +14,8 @@ export type { CoreRiskEvaluation, EvaluateConnectionInput } from "./core/riskEng
 export { findNextFeasibleService } from "./core/nextService.js";
 export type { FindNextServiceInput } from "./core/nextService.js";
 export { DEMO_SCENARIOS_DATA_MODE, SCENARIO_PRESETS } from "./data/scenarios.js";
-export { resolveStationCode } from "./data/stationCodes.js";
 export { DEMO_TIMETABLE, DEMO_TIMETABLE_LABEL } from "./data/timetable.js";
 export type { FeedProvider, FeedQuery, FeedReading } from "./providers/feedProvider.js";
-export {
-  formatIstDdMmYyyy,
-  isFiveDigitTrainNumber,
-  normalizeRailKitTimestamp,
-  RailKitAdapter
-} from "./adapters/railKitAdapter.js";
-export type {
-  LiveTrainStatusFallback,
-  LiveTrainStatusResult,
-  LiveTrainStatusSuccess,
-  RailKitAdapterOptions,
-  RailKitFallbackReason,
-  RailKitSdkClient,
-  TrainsBetweenCandidate,
-  TrainsBetweenResult
-} from "./adapters/railKitAdapter.js";
-export { RailKitFeedProvider } from "./providers/railKitFeedProvider.js";
-export type { RailKitFeedProviderOptions } from "./providers/railKitFeedProvider.js";
 export { SimulatedFeedProvider } from "./providers/simulatedFeed.js";
 export type { SimulatedFeedReading, TripSimulationOverride } from "./providers/simulatedFeed.js";
 export type {
@@ -90,16 +71,11 @@ export type {
 export { startLocalServer } from "./handlers/localServer.js";
 export type { LocalServerInstance } from "./handlers/localServer.js";
 
-export function createHealthStatus(
-  now: Date = new Date(),
-  dataMode: HealthResponse["dataMode"] = process.env.RAILKIT_API_KEY?.trim()
-    ? "LIVE_RAILKIT"
-    : "DEMO_SIMULATED"
-): HealthResponse {
+export function createHealthStatus(now: Date = new Date()): HealthResponse {
   return {
     status: "ok",
     service: "fog-mode-backend",
-    dataMode,
+    dataMode: "DEMO_SIMULATED",
     timestamp: now.toISOString()
   };
 }

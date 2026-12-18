@@ -247,11 +247,13 @@ describe("useTripSession lifecycle and recovery (Stage B)", () => {
       <ConnectionPreview
         heroStage="ready"
         session={toController(store)}
+        onOpenSpecimen={() => {}}
+        onOpenMethodology={() => {}}
       />
     );
-    expect(html).toContain("Ready to check your connection");
-    expect(html).toContain("Next Backup Train");
-    expect(html).toContain("See why");
+    expect(html).toContain("No active tracked trips on backend");
+    expect(html).toContain("Bengaluru City");
+    expect(html).toContain("STATIC ILLUSTRATIVE PREVIEW");
   });
 
   it("restores saved active trip ID, evaluation, and chronological alert history across simulated reload", async () => {
@@ -327,10 +329,12 @@ describe("useTripSession lifecycle and recovery (Stage B)", () => {
       <ConnectionPreview
         heroStage="ready"
         session={toController(store)}
+        onOpenSpecimen={() => {}}
+        onOpenMethodology={() => {}}
       />
     );
-    expect(html).toContain("Previous trip session expired");
-    expect(html).toContain("Start Demo Trip");
+    expect(html).toContain("Saved trip session cleared (404 TRIP_NOT_FOUND)");
+    expect(html).toContain("Start New Tracked Trip");
   });
 
   it("preserves last known trip and alert state in read-only mode when backend returns 503", async () => {
@@ -374,10 +378,12 @@ describe("useTripSession lifecycle and recovery (Stage B)", () => {
       <ConnectionPreview
         heroStage="ready"
         session={toController(store)}
+        onOpenSpecimen={() => {}}
+        onOpenMethodology={() => {}}
       />
     );
-    expect(html).toContain("Backend offline · Preview mode");
-    expect(html).toContain("Offline preview");
+    expect(html).toContain("Backend unreachable · Read-only mode (503)");
+    expect(html).toContain("OFFLINE · READ-ONLY (503)");
   });
 
   it("runs monitor sweep and refreshes active trip, assessment, and alert history", async () => {
@@ -465,10 +471,12 @@ describe("useTripSession lifecycle and recovery (Stage B)", () => {
       <ConnectionPreview
         heroStage="ready"
         session={toController(store)}
+        onOpenSpecimen={() => {}}
+        onOpenMethodology={() => {}}
       />
     );
-    expect(timeoutHtml).toContain("Request timed out");
-    expect(timeoutHtml).toContain("Try again");
+    expect(timeoutHtml).toContain("Backend request timed out (504)");
+    expect(timeoutHtml).toContain("Retry Request");
 
     await store.retryLastAction();
     expect(store.getSnapshot().lastError).toBeNull();
@@ -490,12 +498,15 @@ describe("useTripSession lifecycle and recovery (Stage B)", () => {
       <ConnectionPreview
         heroStage="ready"
         session={toController(store)}
+        onOpenSpecimen={() => {}}
+        onOpenMethodology={() => {}}
       />
     );
 
-    expect(html).toContain("Checking fog conditions...");
+    expect(html).toContain("Restoring active trip session from local backend...");
     expect(html).toContain('aria-busy="true"');
-    expect(html).toContain("Refresh connection status");
+    // Alerts tab stays active when rendered with preserved session state
+    expect(html).toContain("Run Monitor Sweep");
   });
 
   it("uses current-relative timestamps for interactive demo trips while preserving historical fixture simulation", async () => {
@@ -575,20 +586,26 @@ describe("useTripSession lifecycle and recovery (Stage B)", () => {
       <ConnectionPreview
         heroStage="ready"
         session={toController(store)}
+        onOpenSpecimen={() => {}}
+        onOpenMethodology={() => {}}
       />
     );
-    expect(loadingHtml).toContain("Checking fog conditions...");
-    expect(loadingHtml).toContain("Updated 24 min ago");
+    expect(loadingHtml).toContain("Restoring active trip session from AWS backend...");
+    expect(loadingHtml).toContain("AWS BACKEND DISCONNECTED");
+    expect(loadingHtml).toContain("DEMO_SIMULATED");
 
     await store.bootstrap();
     const readyHtml = renderToStaticMarkup(
       <ConnectionPreview
         heroStage="ready"
         session={toController(store)}
+        onOpenSpecimen={() => {}}
+        onOpenMethodology={() => {}}
       />
     );
-    expect(readyHtml).toContain("Ready to check your connection");
-    expect(readyHtml).toContain("Next Backup Train");
+    expect(readyHtml).toContain("No active trips are currently stored on the AWS backend");
+    expect(readyHtml).toContain("AWS BACKEND CONNECTED");
+    expect(readyHtml).toContain("DEMO_SIMULATED");
   });
 
   it("transitions off loading for unexpected 500, 502, and 403 startup errors and supports retry", async () => {
@@ -626,11 +643,12 @@ describe("useTripSession lifecycle and recovery (Stage B)", () => {
         <ConnectionPreview
           heroStage="ready"
           session={toController(store)}
+          onOpenSpecimen={() => {}}
+          onOpenMethodology={() => {}}
         />
       );
-      expect(errorHtml).toContain("Something went wrong");
-      expect(errorHtml).toContain(message);
-      expect(errorHtml).toContain("Try again");
+      expect(errorHtml).toContain(`Backend request failed (${status} ${code})`);
+      expect(errorHtml).toContain("Retry");
 
       await store.retryLastAction();
       expect(store.getSnapshot().hydrationStatus).toBe("empty");
@@ -669,10 +687,12 @@ describe("useTripSession lifecycle and recovery (Stage B)", () => {
       <ConnectionPreview
         heroStage="ready"
         session={toController(store)}
+        onOpenSpecimen={() => {}}
+        onOpenMethodology={() => {}}
       />
     );
-    expect(html).toContain("Something went wrong");
-    expect(html).toContain("Upstream Lambda timeout");
+    expect(html).toContain("Backend request failed (502 BAD_GATEWAY)");
+    expect(html).toContain("Preserving the last known evaluation for trip trip-kee");
   });
 
   it("scopes monitor deduplication strictly to the active trip instead of global duplicates", async () => {
@@ -771,12 +791,16 @@ describe("useTripSession lifecycle and recovery (Stage B)", () => {
       <ConnectionPreview
         heroStage="ready"
         session={toController(store)}
+        onOpenSpecimen={() => {}}
+        onOpenMethodology={() => {}}
       />
     );
 
-    expect(html).toContain("Completed");
-    expect(html).toContain("departure window has passed");
-    expect(html).toContain("Start Fresh Demo Trip");
+    expect(html).toContain("ARCHIVED JOURNEY");
+    expect(html).toContain("ARCHIVED EXPIRED JOURNEY (NO LONGER MONITORED)");
+    expect(html).toContain("ARCHIVED · EXPIRED");
+    expect(html).toContain("Historical journey no longer actively monitored");
+    expect(html).toContain("Start Current-Time Demo Trip");
   });
 });
 

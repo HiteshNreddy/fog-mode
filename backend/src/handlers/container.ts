@@ -4,7 +4,7 @@ import { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
 import { DEMO_TIMETABLE } from "../data/timetable.js";
 import { LocalNotificationAdapter } from "../providers/localNotificationAdapter.js";
 import type { NotificationAdapter } from "../providers/notificationAdapter.js";
-import { RailKitFeedProvider } from "../providers/railKitFeedProvider.js";
+import { SimulatedFeedProvider } from "../providers/simulatedFeed.js";
 import { SnsNotificationAdapter } from "../providers/snsNotificationAdapter.js";
 import { DynamoDbAlertRepository } from "../repositories/dynamoAlertRepository.js";
 import { DynamoDbTripRepository } from "../repositories/dynamoTripRepository.js";
@@ -90,7 +90,7 @@ export function createRuntimeContainer(
     notificationAdapter = new LocalNotificationAdapter();
   }
 
-  const feedProvider = new RailKitFeedProvider({ env, clock });
+  const feedProvider = new SimulatedFeedProvider();
   const alertEngine = new AlertEngine(alertRepository, notificationAdapter);
   const tripService = new TripService({
     tripRepository,

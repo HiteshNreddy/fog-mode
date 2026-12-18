@@ -1,7 +1,7 @@
 export const RISK_STATES = ["SAFE", "AT_RISK", "MISSED"] as const;
 export type RiskState = (typeof RISK_STATES)[number];
 
-export const DATA_MODES = ["DEMO_SIMULATED", "LIVE", "LIVE_RAILKIT"] as const;
+export const DATA_MODES = ["DEMO_SIMULATED", "LIVE"] as const;
 export type DataMode = (typeof DATA_MODES)[number];
 
 export const PLATFORM_RELATIONS = ["same", "different", "unknown"] as const;
@@ -71,7 +71,7 @@ export interface TimetableService {
   readonly scheduledDeparture: string;
   readonly scheduledArrival: string;
   readonly platform?: string;
-  readonly dataMode: DataMode;
+  readonly dataMode: "DEMO_SIMULATED";
 }
 
 export interface NextServiceRecommendation {

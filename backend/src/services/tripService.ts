@@ -103,7 +103,7 @@ export class TripService {
           ? { preferPersistedState: params.preferPersistedState }
           : {})
       })
-    ).then(async (feedReading) => {
+    ).then((feedReading) => {
       const evaluation = evaluateConnectionRisk({
         journey: params.journey,
         currentDelayMin: feedReading.leg1DelayMin,
@@ -111,34 +111,12 @@ export class TripService {
         now: params.now
       });
 
-      let nextFeasibleService = null;
-      if (
-        feedReading.dataSource.mode === "LIVE_RAILKIT" &&
-        typeof this.deps.feedProvider.getBackupServices === "function"
-      ) {
-        const liveBackups = await this.deps.feedProvider.getBackupServices({
-          origin: params.journey.leg2.origin,
-          destination: params.journey.leg2.destination,
-          leg2ScheduledTime: params.journey.leg2.scheduledTime
-        });
-        if (liveBackups.services.length > 0) {
-          nextFeasibleService = findNextFeasibleService({
-            journey: params.journey,
-            predictedArrival1: evaluation.margins.predictedArrival1,
-            uncertaintyMin: evaluation.margins.uncertaintyMin,
-            timetable: liveBackups.services
-          });
-        }
-      }
-
-      if (nextFeasibleService === null) {
-        nextFeasibleService = findNextFeasibleService({
-          journey: params.journey,
-          predictedArrival1: evaluation.margins.predictedArrival1,
-          uncertaintyMin: evaluation.margins.uncertaintyMin,
-          timetable: this.deps.timetable
-        });
-      }
+      const nextFeasibleService = findNextFeasibleService({
+        journey: params.journey,
+        predictedArrival1: evaluation.margins.predictedArrival1,
+        uncertaintyMin: evaluation.margins.uncertaintyMin,
+        timetable: this.deps.timetable
+      });
 
       const assessment: EvaluateJourneyResponse = {
         state: evaluation.state,
@@ -180,10 +158,7 @@ export class TripService {
       ...(request.lastUpdateAt !== undefined ? { lastUpdateAtOverride: request.lastUpdateAt } : {})
     });
 
-    if (
-      assessment.dataSource.mode === "DEMO_SIMULATED" &&
-      isSimulatedFeedProvider(this.deps.feedProvider)
-    ) {
+    if (isSimulatedFeedProvider(this.deps.feedProvider)) {
       this.deps.feedProvider.setTripSimulation(tripId, {
         delayMin,
         lastUpdateAt: assessment.dataSource.lastUpdateAt,
@@ -320,7 +295,6 @@ export class TripService {
   ): Promise<TripReevaluationOutcome> {
     const nowIso = new Date(resolveNowTimestamp(now)).toISOString();
 
-    const isSimulatedTrip = existing.assessment.dataSource.mode === "DEMO_SIMULATED";
     const { delayMin, assessment } = await this.evaluateWithFeed({
       tripId: existing.tripId,
       journey: existing.journey,
@@ -328,7 +302,7 @@ export class TripService {
       fallbackDelayMin: existing.currentDelayMin,
       now: nowIso,
       persistedLastUpdateAt: existing.assessment.dataSource.lastUpdateAt,
-      ...(isSimulatedTrip ? { preferPersistedState: true } : {}),
+      preferPersistedState: true,
       ...(lastUpdateAtOverride !== undefined ? { lastUpdateAtOverride } : {})
     });
 

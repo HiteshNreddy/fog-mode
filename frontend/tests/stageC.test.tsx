@@ -8,7 +8,6 @@ import type {
   TripRecord
 } from "@fog-mode/shared";
 import { ConnectionPreview } from "../src/components/ConnectionPreview";
-import { DemoControlsDrawer } from "../src/components/DemoControlsDrawer";
 import { JourneyCreatorModal } from "../src/components/JourneyCreatorModal";
 import {
   ACTIVE_TRIP_STORAGE_KEY,
@@ -18,12 +17,9 @@ import {
   type TripStorageAdapter
 } from "../src/hooks/useTripSession";
 import {
-  addMinutesToIsoIst,
   buildCreateTripPayload,
   formatIndianDateTime,
   formatIndianTime,
-  isoToIstDateTimeLocal,
-  istDateTimeLocalToIso,
   journeyToFormValues,
   scenarioToFormValues,
   validateJourneyForm
@@ -301,21 +297,14 @@ describe("Milestone 5 Stage C: journey creation, validation, fallback & alerts",
       />
     );
 
-    expect(html).toContain("Demo presets (for testing / judges)");
+    expect(html).toContain("Scenario Presets · DEMO_SIMULATED");
     expect(html).toContain("Clear Morning");
-    expect(html).toContain("Transfer Station");
-    expect(html).toContain("Train 1 Number");
-    expect(html).toContain("Arrives at Transfer");
-    expect(html).toContain("Train 2 Number");
-    expect(html).toContain("Departs Transfer");
-    expect(html).toContain("Buffer &amp; platform settings");
-    expect(html).toMatch(/type="time" class="fm-field__control fm-mono-data" value="\d{2}:\d{2}"/);
-    expect(html).not.toContain("+05:30\"");
-
-    // IST datetime-local conversion helpers preserve valid +05:30 ISO-8601 output
-    expect(isoToIstDateTimeLocal("2026-12-17T01:00:00Z")).toBe("2026-12-17T06:30");
-    expect(istDateTimeLocalToIso("2026-12-17T06:30")).toBe("2026-12-17T06:30:00+05:30");
-    expect(addMinutesToIsoIst("2026-12-17T06:30:00+05:30", 25)).toBe("2026-12-17T06:55:00+05:30");
+    expect(html).toContain("Leg 1 Service ID");
+    expect(html).toContain("Leg 1 Scheduled Arrival (ISO-8601 w/ TZ)");
+    expect(html).toContain("Leg 1 Estimated Delay (min)");
+    expect(html).toContain("Leg 2 Service ID");
+    expect(html).toContain("Leg 2 Scheduled Departure (ISO-8601 w/ TZ)");
+    expect(html).toContain("Alert Email (optional)");
   });
 
   it("surfaces tentative stale-telemetry warning and next-service reason, never claiming tentative backup is guaranteed", () => {
@@ -354,11 +343,14 @@ describe("Milestone 5 Stage C: journey creation, validation, fallback & alerts",
       <ConnectionPreview
         heroStage="ready"
         session={makeController({ activeTripId: trip.tripId, activeTrip: trip })}
+        onOpenSpecimen={() => {}}
+        onOpenMethodology={() => {}}
       />
     );
 
-    expect(html).toContain("Tentative · Old update");
-    expect(html).toContain("check station departure boards before relying on this backup train");
+    expect(html).toContain("TENTATIVE · STALE TELEMETRY");
+    expect(html).toContain("do not treat as guaranteed");
+    expect(html).toContain("Earliest later train with +8 min nominal slack");
     expect(html).toContain("FM-272");
   });
 
@@ -378,11 +370,13 @@ describe("Milestone 5 Stage C: journey creation, validation, fallback & alerts",
       <ConnectionPreview
         heroStage="ready"
         session={makeController({ activeTripId: trip.tripId, activeTrip: trip })}
+        onOpenSpecimen={() => {}}
+        onOpenMethodology={() => {}}
       />
     );
 
-    expect(html).toContain("No later train in demo timetable");
-    expect(html).toContain("leaves after your predicted arrival.");
+    expect(html).toContain("No feasible backup service");
+    expect(html).toContain("Fog Mode never invents fallback trains.");
   });
 
   it("formats IST timestamps and renders full alert details after session restoration", async () => {
@@ -482,15 +476,19 @@ describe("Milestone 5 Stage C: journey creation, validation, fallback & alerts",
     };
 
     const html = renderToStaticMarkup(
-      <DemoControlsDrawer
-        open={true}
-        onClose={() => {}}
+      <ConnectionPreview
+        heroStage="ready"
         session={controller}
+        onOpenSpecimen={() => {}}
+        onOpenMethodology={() => {}}
       />
     );
 
     expect(html).toContain("17 Dec, 06:25 IST");
-    expect(html).toContain("At Risk → Missed");
+    expect(html).toContain("ESCALATION_TO_MISSED");
+    expect(html).toContain("AT_RISK → MISSED");
+    expect(html).toContain("RECORDED_LOCAL");
     expect(html).toContain("Alert stored for ops@fogmode.in (local Stage C mode).");
+    expect(html).toContain("Key: trp_restored:0:AT_RISK-&gt;MISSED");
   });
 });
