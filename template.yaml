@@ -1,0 +1,426 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >-
+  Fog Mode connection-risk assistant serverless backend (ap-south-1).
+  DEMO_SIMULATED rail telemetry backend with DynamoDB conditional idempotency,
+  stateEpoch optimistic concurrency, SNS alert dispatch, and EventBridge monitor.
+
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: dev
+    AllowedValues:
+      - dev
+      - prod
+    Description: Deployment environment suffix used for Fog Mode resource naming.
+  AllowedCorsOrigin:
+    Type: CommaDelimitedList
+    Default: http://localhost:5173
+    Description: Allowed CORS origins for API Gateway HTTP API (Amplify domain and local Vite dev).
+  PermissionsBoundaryPolicyName:
+    Type: String
+    Default: ""
+    Description: Optional customer-managed IAM Permissions Boundary policy name (e.g. fog-mode-role-boundary if mandated by an account administrator).
+  MonitorScheduleExpression:
+    Type: String
+    Default: rate(5 minutes)
+    Description: EventBridge rate or cron expression for scheduled connection-risk evaluation.
+  AlertEmailSubscriber:
+    Type: String
+    Default: ""
+    Description: Optional verified email address to subscribe to the DEMO_SIMULATED SNS alerts topic.
+
+Conditions:
+  HasPermissionsBoundary: !Not
+    - !Equals
+      - !Ref PermissionsBoundaryPolicyName
+      - ""
+  HasAlertEmailSubscriber: !Not
+    - !Equals
+      - !Ref AlertEmailSubscriber
+      - ""
+
+Globals:
+  Function:
+    Runtime: nodejs22.x
+    Timeout: 10
+    MemorySize: 256
+    Architectures:
+      - x86_64
+    Environment:
+      Variables:
+        NODE_OPTIONS: --enable-source-maps
+        STORAGE_BACKEND: dynamodb
+        NOTIFICATION_BACKEND: sns
+        DATA_MODE: DEMO_SIMULATED
+        TRIPS_TABLE_NAME: !Ref FogModeTripsTable
+        ALERTS_TABLE_NAME: !Ref FogModeAlertsTable
+        ALERTS_TOPIC_ARN: !Ref FogModeAlertsTopic
+        CORS_ALLOW_ORIGINS: !Join
+          - ','
+          - !Ref AllowedCorsOrigin
+
+Resources:
+  FogModeTripsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Persists two-leg journey state and stateEpoch optimistic concurrency token for distributed API and monitor Lambdas.
+        must:
+          - Encrypt at rest with SSEEnabled and retain point-in-time recovery.
+          - Maintain ActiveTripsIndex sparse GSI so active-trip monitoring uses Query instead of Scan.
+        mutability: retain
+    Properties:
+      TableName: !Sub fog-mode-${EnvironmentName}-trips
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: tripId
+          AttributeType: S
+        - AttributeName: activePartition
+          AttributeType: S
+        - AttributeName: updatedAt
+          AttributeType: S
+      KeySchema:
+        - AttributeName: tripId
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: ActiveTripsIndex
+          KeySchema:
+            - AttributeName: activePartition
+              KeyType: HASH
+            - AttributeName: updatedAt
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      SSESpecification:
+        SSEEnabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+
+  FogModeAlertsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Stores state-transition alert records with idempotencyKey partition key for atomic attribute_not_exists deduplication.
+        must:
+          - Keep idempotencyKey as table partition key and TripAlertsByTripIndex for per-trip Query lookups.
+          - Encrypt at rest with SSEEnabled and keep PITR enabled.
+        mutability: retain
+    Properties:
+      TableName: !Sub fog-mode-${EnvironmentName}-alerts
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: idempotencyKey
+          AttributeType: S
+        - AttributeName: tripId
+          AttributeType: S
+        - AttributeName: createdAt
+          AttributeType: S
+      KeySchema:
+        - AttributeName: idempotencyKey
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: TripAlertsByTripIndex
+          KeySchema:
+            - AttributeName: tripId
+              KeyType: HASH
+            - AttributeName: createdAt
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      SSESpecification:
+        SSEEnabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+
+  FogModeAlertsTopic:
+    Type: AWS::SNS::Topic
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Delivers DEMO_SIMULATED connection-risk escalation and recovery notifications when state transitions occur.
+        must:
+          - Enforce TLS-only transport via topic policy.
+    Properties:
+      TopicName: !Sub fog-mode-${EnvironmentName}-alerts
+      DisplayName: Fog Mode Alerts (Demo)
+
+  FogModeAlertsTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics:
+        - !Ref FogModeAlertsTopic
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyInsecureSnsTransport
+            Effect: Deny
+            Principal: "*"
+            Action: sns:Publish
+            Resource: !Ref FogModeAlertsTopic
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+
+  FogModeAlertsEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlertEmailSubscriber
+    Properties:
+      TopicArn: !Ref FogModeAlertsTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmailSubscriber
+
+  FogModeApiAccessLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/vendedlogs/apigateway/fog-mode-${EnvironmentName}
+      RetentionInDays: 14
+
+  FogModeApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/fog-mode-${EnvironmentName}-api
+      RetentionInDays: 14
+
+  FogModeMonitorLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/fog-mode-${EnvironmentName}-monitor
+      RetentionInDays: 14
+
+  FogModeApiRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Dedicated least-privilege execution role for the Fog Mode API Lambda.
+        must:
+          - Keep fog-mode- prefix and PermissionsBoundary aligned with deployer IAM policy guardrails.
+    Properties:
+      RoleName: !Sub fog-mode-${EnvironmentName}-api-lambda-role
+      PermissionsBoundary: !If
+        - HasPermissionsBoundary
+        - !Sub arn:aws:iam::${AWS::AccountId}:policy/${PermissionsBoundaryPolicyName}
+        - !Ref AWS::NoValue
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowLambdaAssumeRole
+            Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: !Sub fog-mode-${EnvironmentName}-api-runtime-policy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: ApiLambdaCloudWatchLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/fog-mode-${EnvironmentName}-api:log-stream:*
+              - Sid: ApiLambdaDynamoDbTrips
+                Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:Query
+                Resource:
+                  - !GetAtt FogModeTripsTable.Arn
+                  - !Sub ${FogModeTripsTable.Arn}/index/*
+              - Sid: ApiLambdaDynamoDbAlerts
+                Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:Query
+                Resource:
+                  - !GetAtt FogModeAlertsTable.Arn
+                  - !Sub ${FogModeAlertsTable.Arn}/index/*
+              - Sid: ApiLambdaSnsPublish
+                Effect: Allow
+                Action:
+                  - sns:Publish
+                Resource: !Ref FogModeAlertsTopic
+
+  FogModeMonitorRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Dedicated least-privilege execution role for the scheduled EventBridge monitor Lambda.
+        must:
+          - Keep fog-mode- prefix and PermissionsBoundary aligned with deployer IAM policy guardrails.
+    Properties:
+      RoleName: !Sub fog-mode-${EnvironmentName}-monitor-lambda-role
+      PermissionsBoundary: !If
+        - HasPermissionsBoundary
+        - !Sub arn:aws:iam::${AWS::AccountId}:policy/${PermissionsBoundaryPolicyName}
+        - !Ref AWS::NoValue
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowLambdaAssumeRole
+            Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: !Sub fog-mode-${EnvironmentName}-monitor-runtime-policy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: MonitorLambdaCloudWatchLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/fog-mode-${EnvironmentName}-monitor:log-stream:*
+              - Sid: MonitorLambdaDynamoDbTrips
+                Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:Query
+                Resource:
+                  - !GetAtt FogModeTripsTable.Arn
+                  - !Sub ${FogModeTripsTable.Arn}/index/*
+              - Sid: MonitorLambdaDynamoDbAlerts
+                Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:Query
+                Resource:
+                  - !GetAtt FogModeAlertsTable.Arn
+                  - !Sub ${FogModeAlertsTable.Arn}/index/*
+              - Sid: MonitorLambdaSnsPublish
+                Effect: Allow
+                Action:
+                  - sns:Publish
+                Resource: !Ref FogModeAlertsTopic
+
+  FogModeHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      Name: !Sub fog-mode-${EnvironmentName}-http-api
+      CorsConfiguration:
+        AllowOrigins: !Ref AllowedCorsOrigin
+        AllowMethods:
+          - GET
+          - POST
+          - OPTIONS
+        AllowHeaders:
+          - Content-Type
+      AccessLogSettings:
+        DestinationArn: !GetAtt FogModeApiAccessLogGroup.Arn
+        Format: '{"requestId":"$context.requestId","httpMethod":"$context.httpMethod","routeKey":"$context.routeKey","status":"$context.status","responseLatencyMs":"$context.responseLatency"}'
+
+  FogModeApiFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: FogModeApiLogGroup
+    Properties:
+      FunctionName: !Sub fog-mode-${EnvironmentName}-api
+      Description: HTTP API handler for Fog Mode connection-risk trips and simulation (DEMO_SIMULATED).
+      CodeUri: backend/dist/lambda/api/
+      Handler: index.handler
+      Role: !GetAtt FogModeApiRole.Arn
+      Events:
+        GetHealth:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogModeHttpApi
+            Method: GET
+            Path: /health
+        GetScenarios:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogModeHttpApi
+            Method: GET
+            Path: /scenarios
+        ListTrips:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogModeHttpApi
+            Method: GET
+            Path: /trips
+        CreateTrip:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogModeHttpApi
+            Method: POST
+            Path: /trips
+        GetTripById:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogModeHttpApi
+            Method: GET
+            Path: /trips/{tripId}
+        SimulateTrip:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogModeHttpApi
+            Method: POST
+            Path: /trips/{tripId}/simulate
+        RunMonitor:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogModeHttpApi
+            Method: POST
+            Path: /monitor/run
+
+  FogModeMonitorFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: FogModeMonitorLogGroup
+    Properties:
+      FunctionName: !Sub fog-mode-${EnvironmentName}-monitor
+      Description: Scheduled EventBridge monitor evaluating active Fog Mode trips (DEMO_SIMULATED).
+      CodeUri: backend/dist/lambda/monitor/
+      Handler: index.handler
+      Role: !GetAtt FogModeMonitorRole.Arn
+      Timeout: 30
+      Events:
+        ScheduledMonitor:
+          Type: Schedule
+          Properties:
+            Name: !Sub fog-mode-${EnvironmentName}-monitor-schedule
+            Description: Periodically evaluates active Fog Mode trips and emits deduplicated transition alerts.
+            Schedule: !Ref MonitorScheduleExpression
+            Enabled: true
+
+Outputs:
+  HttpApiEndpoint:
+    Description: API Gateway HTTP API endpoint URL for Vite VITE_API_BASE_URL configuration.
+    Value: !Sub https://${FogModeHttpApi}.execute-api.${AWS::Region}.amazonaws.com
+  TripsTableName:
+    Description: DynamoDB table storing active and archived Fog Mode trips.
+    Value: !Ref FogModeTripsTable
+  AlertsTableName:
+    Description: DynamoDB table enforcing conditional alert idempotency.
+    Value: !Ref FogModeAlertsTable
+  AlertsTopicArn:
+    Description: SNS topic ARN for DEMO_SIMULATED alert notifications.
+    Value: !Ref FogModeAlertsTopic
+  ApiFunctionArn:
+    Description: Lambda ARN for the Fog Mode HTTP API backend.
+    Value: !GetAtt FogModeApiFunction.Arn
+  MonitorFunctionArn:
+    Description: Lambda ARN for the EventBridge scheduled monitor handler.
+    Value: !GetAtt FogModeMonitorFunction.Arn

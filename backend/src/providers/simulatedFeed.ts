@@ -62,6 +62,7 @@ export class SimulatedFeedProvider implements FeedProvider {
     const lastUpdateAt =
       query.lastUpdateAtOverride ??
       tripOverride?.lastUpdateAt ??
+      query.persistedLastUpdateAt ??
       preset?.lastUpdateAt ??
       new Date(nowMs - 2 * 60_000).toISOString();
 
@@ -71,6 +72,7 @@ export class SimulatedFeedProvider implements FeedProvider {
 
     const leg1DelayMin =
       tripOverride?.delayMin ??
+      (query.preferPersistedState ? query.fallbackDelayMin : undefined) ??
       preset?.journey.leg1.estimatedDelayMin ??
       query.fallbackDelayMin ??
       computeDeterministicServiceDelay(query.leg1ServiceId);

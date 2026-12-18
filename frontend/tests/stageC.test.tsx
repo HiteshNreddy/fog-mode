@@ -267,6 +267,20 @@ describe("Milestone 5 Stage C: journey creation, validation, fallback & alerts",
     );
     expect(editedPresetPayload.scenarioId).toBeUndefined();
     expect(editedPresetPayload.journey.leg1.estimatedDelayMin).toBe(9);
+
+    // Custom future-scheduled journeys use wall-clock now & fresh telemetry rather than historical offsets
+    const nowMs = Date.parse("2026-12-18T08:00:00Z");
+    const futurePayload = buildCreateTripPayload(
+      {
+        ...customValues,
+        leg1ScheduledTime: "2026-12-18T08:30:00Z",
+        leg2ScheduledTime: "2026-12-18T08:51:00Z"
+      },
+      SAMPLE_SCENARIOS,
+      nowMs
+    );
+    expect(futurePayload.now).toBe("2026-12-18T08:00:00.000Z");
+    expect(futurePayload.lastUpdateAt).toBe("2026-12-18T07:58:00.000Z");
   });
 
   it("renders JourneyCreatorModal with DEMO_SIMULATED scenario presets and all Leg 1/Leg 2 inputs", () => {

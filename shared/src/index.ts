@@ -125,7 +125,11 @@ export type AlertTransitionType =
   | "RECOVERY_TO_SAFE"
   | "RECOVERY_TO_AT_RISK";
 
-export type NotificationStatus = "RECORDED_LOCAL" | "SUPPRESSED_DUPLICATE";
+export type NotificationStatus =
+  | "RECORDED_LOCAL"
+  | "SUPPRESSED_DUPLICATE"
+  | "PUBLISHED_SNS"
+  | "FAILED_SNS";
 
 export interface AlertEventRecord {
   readonly alertId: string;

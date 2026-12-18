@@ -5,8 +5,10 @@ import type {
   PlatformRelation,
   ScenarioPreset
 } from "@fog-mode/shared";
+import { getApiConfiguration } from "../lib/fogModeApi";
 import {
   buildCreateTripPayload,
+  createRelativeDemoJourney,
   INDIAN_CORRIDOR_SCENARIO,
   inferPlatformRelation,
   journeyToFormValues,
@@ -23,6 +25,7 @@ import { Modal } from "./Modal";
 
 export interface JourneyCreatorModalProps {
   readonly open: boolean;
+  readonly hasActiveTrip?: boolean;
   readonly activeJourney: JourneyInput;
   readonly activeAlertEmail?: string;
   readonly scenarios: readonly ScenarioPreset[];
@@ -34,6 +37,7 @@ export interface JourneyCreatorModalProps {
 
 export function JourneyCreatorModal({
   open,
+  hasActiveTrip = false,
   activeJourney,
   activeAlertEmail = "",
   scenarios,
@@ -42,17 +46,21 @@ export function JourneyCreatorModal({
   onClose,
   onSubmitPayload
 }: JourneyCreatorModalProps): React.JSX.Element {
+  const apiConfig = getApiConfiguration();
+  const resolveDefaultJourney = () =>
+    hasActiveTrip ? activeJourney : createRelativeDemoJourney().journey;
+
   const [values, setValues] = useState<JourneyFormValues>(() =>
-    journeyToFormValues(activeJourney, { alertEmail: activeAlertEmail })
+    journeyToFormValues(resolveDefaultJourney(), { alertEmail: activeAlertEmail })
   );
   const [errors, setErrors] = useState<JourneyFormErrors>({});
 
   useEffect(() => {
     if (open) {
-      setValues(journeyToFormValues(activeJourney, { alertEmail: activeAlertEmail }));
+      setValues(journeyToFormValues(resolveDefaultJourney(), { alertEmail: activeAlertEmail }));
       setErrors({});
     }
-  }, [open, activeJourney, activeAlertEmail]);
+  }, [open, hasActiveTrip, activeJourney, activeAlertEmail]);
 
   const allScenarios: readonly ScenarioPreset[] = [
     INDIAN_CORRIDOR_SCENARIO,
@@ -193,13 +201,13 @@ export function JourneyCreatorModal({
                 </p>
               ) : (
                 <p className="fm-field__hint">
-                  Select a DEMO_SIMULATED scenario above to pre-fill timestamps, stations, and delays, or edit custom journey fields directly.
+                  Select a DEMO_SIMULATED scenario above to pre-fill historical fixtures, or edit the current-relative custom fields below.
                 </p>
               )}
             </>
           ) : (
             <p className="fm-field__hint">
-              Scenario presets will appear here when `/api/scenarios` responds. Custom fields below work directly with the local backend.
+              Scenario presets will appear here when `{apiConfig.isRemote ? "GET /scenarios" : "/api/scenarios"}` responds. Custom fields below work directly with the {apiConfig.isRemote ? "AWS" : "local"} backend.
             </p>
           )}
         </section>

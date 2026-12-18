@@ -1,10 +1,12 @@
 import { useState, type CSSProperties } from "react";
 import { STATIC_PREVIEW_SAMPLE } from "../data/staticPreview";
 import type { TripSessionController } from "../hooks/useTripSession";
+import { getApiConfiguration } from "../lib/fogModeApi";
 import { formatIndianDateTime, formatIndianTime } from "../lib/journeyForm";
 import { useAnimatedNumber } from "../lib/motion";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
+import { Panel } from "./Card";
 import { Dropdown } from "./Dropdown";
 import { EmptyState, ErrorState, LoadingState } from "./FeedbackStates";
 import { Input } from "./FormControls";
@@ -43,6 +45,7 @@ export function ConnectionPreview({
   onOpenSpecimen,
   onOpenMethodology
 }: ConnectionPreviewProps): React.JSX.Element {
+  const apiConfig = getApiConfiguration();
   const activeJourney = session.activeTrip?.journey ?? STATIC_PREVIEW_SAMPLE.journey;
   const activeEval = session.activeTrip?.assessment ?? STATIC_PREVIEW_SAMPLE.evaluation;
   const activeDelayMin =
@@ -118,7 +121,9 @@ export function ConnectionPreview({
               <span className="fm-sky-pill">{dataSource.mode}</span>
               <span className="fm-sky-pill fm-sky-pill--chai">
                 {activeTrip
-                  ? `ACTIVE SESSION · ${activeTrip.tripId.slice(0, 8)}`
+                  ? activeTrip.active
+                    ? `ACTIVE SESSION · ${activeTrip.tripId.slice(0, 8)}`
+                    : `ARCHIVED JOURNEY · ${activeTrip.tripId.slice(0, 8)}`
                   : STATIC_PREVIEW_SAMPLE.seasonNote}
               </span>
               {offlineMode ? (
@@ -153,7 +158,9 @@ export function ConnectionPreview({
                     ? `${dataSource.label} · OFFLINE READ-ONLY (PRESERVED LAST EVALUATION)`
                     : "BACKEND OFFLINE (503) · STATIC ILLUSTRATIVE PREVIEW ONLY"
                   : activeTrip
-                    ? `${dataSource.label} · RESTORED BACKEND SESSION`
+                    ? activeTrip.active
+                      ? `${dataSource.label} · RESTORED BACKEND SESSION`
+                      : `${dataSource.label} · ARCHIVED EXPIRED JOURNEY (NO LONGER MONITORED)`
                     : `${dataSource.label} · STATIC ILLUSTRATIVE PREVIEW (NO ACTIVE TRIP)`}
               </p>
 
@@ -393,7 +400,13 @@ export function ConnectionPreview({
         <div className="fm-container fm-editorial-content">
           {hydrationStatus === "loading" ? (
             <div style={{ marginBottom: "1rem" }}>
-              <LoadingState label="Restoring active trip session from local backend..." />
+              <LoadingState
+                label={
+                  apiConfig.isRemote
+                    ? "Restoring active trip session from AWS backend..."
+                    : "Restoring active trip session from local backend..."
+                }
+              />
             </div>
           ) : staleRecoveryNotice ? (
             <div style={{ marginBottom: "1rem" }}>
@@ -412,7 +425,7 @@ export function ConnectionPreview({
                 message={
                   activeTrip
                     ? `${lastError.message} Preserving the last known evaluation for trip ${activeTrip.tripId.slice(0, 8)}.`
-                    : `${lastError.message} Displaying illustrative static fixtures only — live tracking requires the local backend.`
+                    : `${lastError.message} Displaying illustrative static fixtures only — live tracking requires the ${apiConfig.isRemote ? "AWS" : "local"} backend.`
                 }
                 retryLabel="Reconnect Backend"
                 retrying={false}
@@ -429,12 +442,30 @@ export function ConnectionPreview({
                 onRetry={() => void session.retryLastAction()}
               />
             </div>
+          ) : lastError ? (
+            <div style={{ marginBottom: "1rem" }}>
+              <ErrorState
+                title={`Backend request failed (${lastError.statusCode} ${lastError.code})`}
+                message={
+                  activeTrip
+                    ? `${lastError.message} Preserving the last known evaluation for trip ${activeTrip.tripId.slice(0, 8)}.`
+                    : lastError.message
+                }
+                retryLabel={lastError.actionLabel}
+                retrying={simBusy || monitorBusy || creatingTrip}
+                onRetry={() => void session.retryLastAction()}
+              />
+            </div>
           ) : !activeTrip && backendOnline ? (
             <div style={{ marginBottom: "1rem" }}>
               {trips.length === 0 ? (
                 <EmptyState
                   title="No active tracked trips on backend"
-                  description="No trips are currently stored in the local backend. The hero above displays static illustrative DEMO_SIMULATED data until you start a tracked trip."
+                  description={
+                    apiConfig.isRemote
+                      ? "No active trips are currently stored on the AWS backend. The hero above displays static illustrative DEMO_SIMULATED data until you start a tracked trip."
+                      : "No trips are currently stored in the local backend. The hero above displays static illustrative DEMO_SIMULATED data until you start a tracked trip."
+                  }
                   actionLabel={creatingTrip ? "Starting tracked trip…" : "Start Demo Tracked Trip"}
                   onAction={() => void session.createDemoTrip()}
                 />
@@ -446,6 +477,32 @@ export function ConnectionPreview({
                   onAction={() => void session.selectTrip(trips[0]!.tripId)}
                 />
               )}
+            </div>
+          ) : null}
+
+          {activeTrip && !activeTrip.active ? (
+            <div style={{ marginBottom: "1rem" }} role="status">
+              <Panel tone="icy">
+                <div className="fm-inline-cluster" style={{ justifyContent: "space-between" }}>
+                  <div className="fm-inline-cluster">
+                    <Badge tone="NEUTRAL" label="ARCHIVED · EXPIRED" />
+                    <strong>Historical journey no longer actively monitored</strong>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    loading={creatingTrip}
+                    onClick={() => void session.createDemoTrip()}
+                  >
+                    Start Current-Time Demo Trip
+                  </Button>
+                </div>
+                <p className="fm-editorial-copy" style={{ marginTop: "0.5rem" }}>
+                  Trip {activeTrip.tripId.slice(0, 8)} has passed its departure monitoring window and
+                  was archived by the monitor (<code>active: false</code>). Historical assessment and
+                  alert history remain visible below for review.
+                </p>
+              </Panel>
             </div>
           ) : null}
 
@@ -558,8 +615,12 @@ export function ConnectionPreview({
                     {offlineMode
                       ? "OFFLINE · READ-ONLY (503)"
                       : backendOnline
-                        ? "BACKEND CONNECTED (/api)"
-                        : "REQUIRES LOCAL BACKEND :3001"}{" "}
+                        ? apiConfig.isRemote
+                          ? "AWS BACKEND CONNECTED"
+                          : "BACKEND CONNECTED (/api)"
+                        : apiConfig.isRemote
+                          ? "AWS BACKEND DISCONNECTED"
+                          : "REQUIRES LOCAL BACKEND :3001"}{" "}
                     · {dataSource.mode}
                   </span>
                 </div>
@@ -781,6 +842,7 @@ export function ConnectionPreview({
 
       <JourneyCreatorModal
         open={customModalOpen}
+        hasActiveTrip={activeTrip !== null}
         activeJourney={activeJourney}
         {...(activeTrip?.alertEmail !== undefined
           ? { activeAlertEmail: activeTrip.alertEmail }

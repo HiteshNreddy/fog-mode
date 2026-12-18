@@ -261,6 +261,56 @@ export function validateJourneyForm(values: JourneyFormValues): JourneyFormError
   return errors;
 }
 
+export interface RelativeDemoJourneySeed {
+  readonly journey: JourneyInput;
+  readonly now: string;
+  readonly lastUpdateAt: string;
+}
+
+/**
+ * Generates an interactive demo journey on the Indian winter corridor anchored
+ * relative to current wall-clock time so AWS EventBridge/manual monitor sweeps
+ * do not immediately archive it as expired.
+ */
+export function createRelativeDemoJourney(
+  nowMs = Date.now()
+): RelativeDemoJourneySeed {
+  const baseMs = Math.floor(nowMs / 1000) * 1000;
+  return {
+    now: new Date(baseMs).toISOString(),
+    lastUpdateAt: new Date(baseMs - 24 * MS_PER_MINUTE).toISOString(),
+    journey: {
+      userBufferMin: 4,
+      leg1: {
+        serviceId: "FM-165",
+        lineName: "Kaveri Express",
+        origin: "Bengaluru City",
+        destination: "Mysuru Junction",
+        scheduledTime: new Date(baseMs + 30 * MS_PER_MINUTE).toISOString(),
+        estimatedDelayMin: 3,
+        platform: "2"
+      },
+      leg2: {
+        serviceId: "FM-268",
+        lineName: "Western Ghats Express",
+        origin: "Mysuru Junction",
+        destination: "Mangaluru Central",
+        scheduledTime: new Date(baseMs + 51 * MS_PER_MINUTE).toISOString(),
+        estimatedDelayMin: 0,
+        platform: "4"
+      }
+    }
+  };
+}
+
+export function isHistoricalJourney(
+  journey: JourneyInput,
+  referenceMs = Date.now()
+): boolean {
+  const departure2Ms = parseTimezoneIsoMs(journey.leg2.scheduledTime);
+  return departure2Ms !== null && departure2Ms <= referenceMs;
+}
+
 function isUnmodifiedPresetDelay(
   preset: ScenarioPreset | undefined,
   delayNum: number
@@ -270,7 +320,8 @@ function isUnmodifiedPresetDelay(
 
 export function buildCreateTripPayload(
   values: JourneyFormValues,
-  scenarios: readonly ScenarioPreset[]
+  scenarios: readonly ScenarioPreset[],
+  nowMs = Date.now()
 ): CreateTripRequest {
   const delayNum = Number(values.leg1EstimatedDelayMin.trim());
   const bufferNum = Number(values.userBufferMin.trim());
@@ -283,12 +334,15 @@ export function buildCreateTripPayload(
     : undefined;
 
   const arrival1Ms = parseTimezoneIsoMs(values.leg1ScheduledTime);
-  const fallbackNowIso =
-    arrival1Ms !== null
+  const isCurrentOrFutureJourney = arrival1Ms !== null && arrival1Ms > nowMs;
+  const fallbackNowIso = isCurrentOrFutureJourney
+    ? new Date(nowMs).toISOString()
+    : arrival1Ms !== null
       ? new Date(arrival1Ms - 5 * MS_PER_MINUTE).toISOString()
       : "2026-12-17T06:25:00+05:30";
-  const fallbackUpdateIso =
-    arrival1Ms !== null
+  const fallbackUpdateIso = isCurrentOrFutureJourney
+    ? new Date(nowMs - 2 * MS_PER_MINUTE).toISOString()
+    : arrival1Ms !== null
       ? new Date(arrival1Ms - 29 * MS_PER_MINUTE).toISOString()
       : "2026-12-17T06:01:00+05:30";
 

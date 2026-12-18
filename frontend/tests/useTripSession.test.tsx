@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   AlertEventRecord,
   EvaluateJourneyResponse,
@@ -218,6 +218,15 @@ function toController(store: ReturnType<typeof createTripSessionStore>): TripSes
 }
 
 describe("useTripSession lifecycle and recovery (Stage B)", () => {
+  beforeEach(() => {
+    vi.stubEnv("VITE_API_BASE_URL", "");
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
   it("hydrates health, scenarios, and an empty trip list cleanly without breaking the hero", async () => {
     const storage = makeMemoryStorage();
     const api = makeApi();
@@ -498,6 +507,300 @@ describe("useTripSession lifecycle and recovery (Stage B)", () => {
     expect(html).toContain('aria-busy="true"');
     // Alerts tab stays active when rendered with preserved session state
     expect(html).toContain("Run Monitor Sweep");
+  });
+
+  it("uses current-relative timestamps for interactive demo trips while preserving historical fixture simulation", async () => {
+    const createBackendTrip = vi.fn(async (req) => ({
+      trip: {
+        ...makeTrip("trip-relative-1", "AT_RISK", req.journey.leg1.estimatedDelayMin),
+        journey: req.journey
+      },
+      alerts: [],
+      dataSource: DATA_SOURCE
+    }));
+    const simulateBackendTrip = vi.fn(async (tripId: string, req) => ({
+      trip: makeTrip(tripId, "SAFE", req.delayMin),
+      alertEmitted: makeAlert("alert-rel-1", "AT_RISK", "SAFE", tripId),
+      deduplicated: false,
+      dataSource: DATA_SOURCE
+    }));
+
+    const store = createTripSessionStore({
+      api: makeApi({ createBackendTrip, simulateBackendTrip }),
+      storage: makeMemoryStorage().adapter
+    });
+
+    const beforeCreateMs = Date.now();
+    await store.createDemoTrip();
+    const createdPayload = createBackendTrip.mock.calls[0]![0];
+    const leg1Ms = Date.parse(createdPayload.journey.leg1.scheduledTime);
+    const leg2Ms = Date.parse(createdPayload.journey.leg2.scheduledTime);
+    const lastUpdateMs = Date.parse(createdPayload.lastUpdateAt!);
+
+    // Scheduled legs are anchored in the future (~+30m / +51m) so AWS monitor will not archive them
+    expect(leg1Ms).toBeGreaterThan(beforeCreateMs + 25 * 60_000);
+    expect(Math.round((leg2Ms - leg1Ms) / 60_000)).toBe(21);
+    expect(Math.round((leg1Ms - lastUpdateMs) / 60_000)).toBe(54);
+
+    // Simulating on a current/future interactive trip uses current wall clock rather than 2026-12-17
+    await store.runSimulation(0, 1);
+    const interactiveSimReq = simulateBackendTrip.mock.calls[0]![1];
+    expect(Date.parse(interactiveSimReq.now!)).toBeGreaterThanOrEqual(beforeCreateMs);
+
+    // Simulating on an explicit historical 2026-12-17 trip preserves deterministic historical fetchedAt
+    const historicalStore = createTripSessionStore({
+      api: makeApi({
+        listBackendTrips: vi.fn(async () => ({
+          trips: [makeTrip("trip-hist-1", "AT_RISK", 3)],
+          dataSource: DATA_SOURCE
+        })),
+        getBackendTrip: vi.fn(async () => ({
+          trip: makeTrip("trip-hist-1", "AT_RISK", 3),
+          alerts: [],
+          dataSource: DATA_SOURCE
+        })),
+        simulateBackendTrip
+      }),
+      storage: makeMemoryStorage({ [ACTIVE_TRIP_STORAGE_KEY]: "trip-hist-1" }).adapter
+    });
+    await historicalStore.bootstrap();
+    await historicalStore.runSimulation(0, 1);
+    const historicalSimReq = simulateBackendTrip.mock.calls[1]![1];
+    expect(historicalSimReq.now).toBe(DATA_SOURCE.fetchedAt);
+  });
+
+  it("renders AWS backend status labels when VITE_API_BASE_URL is configured while keeping DEMO_SIMULATED", async () => {
+    vi.stubEnv(
+      "VITE_API_BASE_URL",
+      "https://ang1236qo1.execute-api.ap-south-1.amazonaws.com"
+    );
+
+    const store = createTripSessionStore({
+      api: makeApi(),
+      storage: makeMemoryStorage().adapter,
+      initialHydrationStatus: "loading"
+    });
+    store.setActiveTab("alerts");
+
+    const loadingHtml = renderToStaticMarkup(
+      <ConnectionPreview
+        heroStage="ready"
+        session={toController(store)}
+        onOpenSpecimen={() => {}}
+        onOpenMethodology={() => {}}
+      />
+    );
+    expect(loadingHtml).toContain("Restoring active trip session from AWS backend...");
+    expect(loadingHtml).toContain("AWS BACKEND DISCONNECTED");
+    expect(loadingHtml).toContain("DEMO_SIMULATED");
+
+    await store.bootstrap();
+    const readyHtml = renderToStaticMarkup(
+      <ConnectionPreview
+        heroStage="ready"
+        session={toController(store)}
+        onOpenSpecimen={() => {}}
+        onOpenMethodology={() => {}}
+      />
+    );
+    expect(readyHtml).toContain("No active trips are currently stored on the AWS backend");
+    expect(readyHtml).toContain("AWS BACKEND CONNECTED");
+    expect(readyHtml).toContain("DEMO_SIMULATED");
+  });
+
+  it("transitions off loading for unexpected 500, 502, and 403 startup errors and supports retry", async () => {
+    for (const [status, code, message] of [
+      [500, "INTERNAL_ERROR", "DynamoDB read failed"],
+      [502, "INVALID_RESPONSE", "Backend returned an empty or invalid JSON response."],
+      [403, "HTTP_ERROR", "Forbidden"]
+    ] as const) {
+      let attempt = 0;
+      const store = createTripSessionStore({
+        api: makeApi({
+          checkBackendHealth: vi.fn(async () => {
+            attempt += 1;
+            if (attempt === 1) {
+              throw new BackendApiError(status, code, message);
+            }
+            return {
+              status: "ok" as const,
+              service: "fog-mode-backend" as const,
+              dataMode: "DEMO_SIMULATED" as const,
+              timestamp: "2026-12-18T08:15:00Z"
+            };
+          })
+        }),
+        storage: makeMemoryStorage().adapter
+      });
+
+      await store.bootstrap();
+      const failedSnap = store.getSnapshot();
+      expect(failedSnap.hydrationStatus).toBe("error");
+      expect(failedSnap.lastError?.statusCode).toBe(status);
+      expect(failedSnap.lastError?.code).toBe(code);
+
+      const errorHtml = renderToStaticMarkup(
+        <ConnectionPreview
+          heroStage="ready"
+          session={toController(store)}
+          onOpenSpecimen={() => {}}
+          onOpenMethodology={() => {}}
+        />
+      );
+      expect(errorHtml).toContain(`Backend request failed (${status} ${code})`);
+      expect(errorHtml).toContain("Retry");
+
+      await store.retryLastAction();
+      expect(store.getSnapshot().hydrationStatus).toBe("empty");
+      expect(store.getSnapshot().lastError).toBeNull();
+    }
+  });
+
+  it("preserves existing active trip and alert history when a temporary 500/502 error occurs", async () => {
+    const storage = makeMemoryStorage({
+      [ACTIVE_TRIP_STORAGE_KEY]: "trip-keep-1"
+    });
+    const trip = makeTrip("trip-keep-1", "AT_RISK", 5);
+    const alert = makeAlert("alert-keep-1", "SAFE", "AT_RISK", "trip-keep-1");
+
+    const store = createTripSessionStore({
+      api: makeApi({
+        listBackendTrips: vi.fn(async () => ({ trips: [trip], dataSource: DATA_SOURCE })),
+        getBackendTrip: vi.fn(async () => ({ trip, alerts: [alert], dataSource: DATA_SOURCE })),
+        simulateBackendTrip: vi.fn(async () => {
+          throw new BackendApiError(502, "BAD_GATEWAY", "Upstream Lambda timeout");
+        })
+      }),
+      storage: storage.adapter
+    });
+
+    await store.bootstrap();
+    await store.runSimulation(15, 3);
+
+    const snap = store.getSnapshot();
+    expect(snap.hydrationStatus).toBe("ready");
+    expect(snap.activeTrip?.tripId).toBe("trip-keep-1");
+    expect(snap.alerts.map((a) => a.alertId)).toEqual(["alert-keep-1"]);
+    expect(snap.lastError?.statusCode).toBe(502);
+
+    const html = renderToStaticMarkup(
+      <ConnectionPreview
+        heroStage="ready"
+        session={toController(store)}
+        onOpenSpecimen={() => {}}
+        onOpenMethodology={() => {}}
+      />
+    );
+    expect(html).toContain("Backend request failed (502 BAD_GATEWAY)");
+    expect(html).toContain("Preserving the last known evaluation for trip trip-kee");
+  });
+
+  it("scopes monitor deduplication strictly to the active trip instead of global duplicates", async () => {
+    const trip = makeTrip("trip-scope-1", "SAFE", 0);
+    const transitionedTrip = makeTrip("trip-scope-1", "AT_RISK", 6);
+    const freshAlert = makeAlert("alert-scope-2", "SAFE", "AT_RISK", "trip-scope-1");
+
+    const getBackendTrip = vi
+      .fn()
+      .mockResolvedValueOnce({ trip, alerts: [], dataSource: DATA_SOURCE })
+      .mockResolvedValueOnce({ trip: transitionedTrip, alerts: [freshAlert], dataSource: DATA_SOURCE })
+      .mockResolvedValueOnce({ trip: transitionedTrip, alerts: [freshAlert], dataSource: DATA_SOURCE });
+
+    const runBackendMonitor = vi
+      .fn()
+      // Global duplicatesSuppressed=2 from OTHER trips while THIS trip emitted a fresh alert
+      .mockResolvedValueOnce({
+        evaluatedCount: 3,
+        transitionsDetected: 1,
+        alertsRecorded: 1,
+        duplicatesSuppressed: 2,
+        evaluatedAt: "2026-12-18T08:16:00Z",
+        dataSource: DATA_SOURCE
+      })
+      // Second sweep produces no new alert on THIS active trip
+      .mockResolvedValueOnce({
+        evaluatedCount: 3,
+        transitionsDetected: 0,
+        alertsRecorded: 0,
+        duplicatesSuppressed: 3,
+        evaluatedAt: "2026-12-18T08:21:00Z",
+        dataSource: DATA_SOURCE
+      });
+
+    const store = createTripSessionStore({
+      api: makeApi({
+        listBackendTrips: vi.fn(async () => ({ trips: [trip], dataSource: DATA_SOURCE })),
+        getBackendTrip,
+        runBackendMonitor
+      }),
+      storage: makeMemoryStorage({ [ACTIVE_TRIP_STORAGE_KEY]: "trip-scope-1" }).adapter
+    });
+
+    await store.bootstrap();
+
+    // First sweep: THIS active trip received freshAlert -> lastDeduplicated must be false despite global duplicatesSuppressed=2
+    await store.runMonitor();
+    expect(store.getSnapshot().newAlertIds.has("alert-scope-2")).toBe(true);
+    expect(store.getSnapshot().lastDeduplicated).toBe(false);
+    expect(store.getSnapshot().lastMonitorResult?.duplicatesSuppressed).toBe(2);
+
+    // Second sweep: THIS active trip remained active with zero new alerts -> lastDeduplicated is true
+    await store.runMonitor();
+    expect(store.getSnapshot().newAlertIds.size).toBe(0);
+    expect(store.getSnapshot().lastDeduplicated).toBe(true);
+
+    // Without an active trip, global duplicatesSuppressed never triggers active-trip deduplication badge
+    const emptyStore = createTripSessionStore({
+      api: makeApi({
+        runBackendMonitor: vi.fn(async () => ({
+          evaluatedCount: 2,
+          transitionsDetected: 0,
+          alertsRecorded: 0,
+          duplicatesSuppressed: 2,
+          evaluatedAt: "2026-12-18T08:25:00Z",
+          dataSource: DATA_SOURCE
+        }))
+      }),
+      storage: makeMemoryStorage().adapter
+    });
+    await emptyStore.bootstrap();
+    await emptyStore.runMonitor();
+    expect(emptyStore.getSnapshot().lastDeduplicated).toBe(false);
+    expect(emptyStore.getSnapshot().lastMonitorResult?.duplicatesSuppressed).toBe(2);
+  });
+
+  it("displays an explicit archived/expired notice when activeTrip.active is false", async () => {
+    const archivedTrip: TripRecord = {
+      ...makeTrip("trip-arch-1", "MISSED", 20),
+      active: false
+    };
+
+    const store = createTripSessionStore({
+      api: makeApi({
+        getBackendTrip: vi.fn(async () => ({
+          trip: archivedTrip,
+          alerts: [],
+          dataSource: DATA_SOURCE
+        }))
+      }),
+      storage: makeMemoryStorage({ [ACTIVE_TRIP_STORAGE_KEY]: "trip-arch-1" }).adapter
+    });
+
+    await store.bootstrap();
+    const html = renderToStaticMarkup(
+      <ConnectionPreview
+        heroStage="ready"
+        session={toController(store)}
+        onOpenSpecimen={() => {}}
+        onOpenMethodology={() => {}}
+      />
+    );
+
+    expect(html).toContain("ARCHIVED JOURNEY");
+    expect(html).toContain("ARCHIVED EXPIRED JOURNEY (NO LONGER MONITORED)");
+    expect(html).toContain("ARCHIVED · EXPIRED");
+    expect(html).toContain("Historical journey no longer actively monitored");
+    expect(html).toContain("Start Current-Time Demo Trip");
   });
 });
 

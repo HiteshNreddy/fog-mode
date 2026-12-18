@@ -8,6 +8,8 @@ export interface FeedQuery {
   readonly fallbackDelayMin?: number;
   readonly now: string | Date;
   readonly lastUpdateAtOverride?: string;
+  readonly persistedLastUpdateAt?: string;
+  readonly preferPersistedState?: boolean;
 }
 
 export interface FeedReading {

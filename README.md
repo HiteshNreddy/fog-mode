@@ -11,7 +11,7 @@ Fog Mode helps travellers evaluate whether they can make a two-leg rail connecti
 - `shared/` (`@fog-mode/shared`): Strongly typed API and domain contracts shared by backend and frontend.
 - `backend/` (`@fog-mode/backend`): Risk evaluation core (AWS-free), simulated data provider, Lambda handlers, and local dev server.
 - `frontend/` (`@fog-mode/frontend`): React, Vite, and TypeScript mobile-first web client.
-- `docs/`: Technical documentation ([Architecture](docs/architecture.md), [Risk Model](docs/risk-model.md), [API Contract](docs/api-contract.md)).
+- `docs/`: Technical documentation ([Architecture](docs/architecture.md), [Risk Model](docs/risk-model.md), [API Contract](docs/api-contract.md), [AWS Deployment](docs/aws-deployment.md)).
 
 ## Local Development
 

@@ -1,4 +1,4 @@
-import type { AlertEventRecord } from "@fog-mode/shared";
+import type { AlertEventRecord, NotificationStatus } from "@fog-mode/shared";
 
 export interface RecordAlertResult {
   readonly recorded: boolean;
@@ -12,6 +12,11 @@ export interface AlertRepository {
    * write (`ConditionExpression: "attribute_not_exists(idempotencyKey)"`).
    */
   recordTransitionIfNew(record: AlertEventRecord): Promise<RecordAlertResult>;
+  updateDispatchStatus?(
+    idempotencyKey: string,
+    notificationStatus: NotificationStatus,
+    notificationDetail: string
+  ): Promise<AlertEventRecord | null>;
   listByTripId(tripId: string): Promise<readonly AlertEventRecord[]>;
   listAll(): Promise<readonly AlertEventRecord[]>;
 }

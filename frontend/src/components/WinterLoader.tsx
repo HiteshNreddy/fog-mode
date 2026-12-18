@@ -86,7 +86,7 @@ export function WinterLoader({
 
       let backendOnline = false;
       try {
-        await checkBackendHealth(550);
+        await checkBackendHealth();
         backendOnline = true;
       } catch {
         backendOnline = false;

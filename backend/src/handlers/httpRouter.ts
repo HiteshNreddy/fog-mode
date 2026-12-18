@@ -9,10 +9,14 @@ import { RiskValidationError } from "../core/riskEngine.js";
 import { SCENARIO_PRESETS } from "../data/scenarios.js";
 import { DEMO_TIMETABLE } from "../data/timetable.js";
 import { createHealthStatus } from "../index.js";
+import type { FeedProvider } from "../providers/feedProvider.js";
 import { LocalNotificationAdapter } from "../providers/localNotificationAdapter.js";
+import type { NotificationAdapter } from "../providers/notificationAdapter.js";
 import { SimulatedFeedProvider } from "../providers/simulatedFeed.js";
+import type { AlertRepository } from "../repositories/alertRepository.js";
 import { InMemoryAlertRepository } from "../repositories/inMemoryAlertRepository.js";
 import { InMemoryTripRepository } from "../repositories/inMemoryTripRepository.js";
+import { TripConcurrencyError, type TripRepository } from "../repositories/tripRepository.js";
 import { AlertEngine } from "../services/alertEngine.js";
 import { TripNotFoundError, TripService } from "../services/tripService.js";
 import { MonitorHandler } from "./monitor.js";
@@ -31,23 +35,45 @@ class HttpRequestError extends Error {
 }
 
 export interface BackendContainer {
-  readonly tripRepository: InMemoryTripRepository;
-  readonly alertRepository: InMemoryAlertRepository;
-  readonly feedProvider: SimulatedFeedProvider;
-  readonly notificationAdapter: LocalNotificationAdapter;
+  readonly tripRepository: TripRepository;
+  readonly alertRepository: AlertRepository;
+  readonly feedProvider: FeedProvider;
+  readonly notificationAdapter: NotificationAdapter;
   readonly alertEngine: AlertEngine;
   readonly tripService: TripService;
   readonly monitorHandler: MonitorHandler;
   readonly clock: () => Date;
 }
 
+export interface LocalBackendContainer extends BackendContainer {
+  readonly tripRepository: InMemoryTripRepository;
+  readonly alertRepository: InMemoryAlertRepository;
+  readonly feedProvider: SimulatedFeedProvider;
+  readonly notificationAdapter: LocalNotificationAdapter;
+}
+
 export interface HttpRouterOptions {
-  readonly corsOrigin?: string;
+  readonly corsOrigin?: string | readonly string[];
   readonly clock?: () => Date;
   readonly container?: BackendContainer;
 }
 
-export function createBackendContainer(clock: () => Date = () => new Date()): BackendContainer {
+export interface DispatchHttpInput {
+  readonly method: string;
+  readonly path: string;
+  readonly origin?: string | undefined;
+  readonly rawBody?: string | undefined;
+}
+
+export interface DispatchHttpOutput {
+  readonly statusCode: number;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body: string;
+}
+
+export function createBackendContainer(
+  clock: () => Date = () => new Date()
+): LocalBackendContainer {
   const tripRepository = new InMemoryTripRepository();
   const alertRepository = new InMemoryAlertRepository();
   const feedProvider = new SimulatedFeedProvider();
@@ -79,36 +105,92 @@ export function createBackendContainer(clock: () => Date = () => new Date()): Ba
   };
 }
 
-function sendJson(
-  res: ServerResponse,
-  statusCode: number,
-  body: unknown,
-  corsOrigin: string
-): void {
-  const payload = JSON.stringify(body);
-  res.writeHead(statusCode, {
-    "Content-Type": "application/json; charset=utf-8",
-    "Access-Control-Allow-Origin": corsOrigin,
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type"
-  });
-  res.end(payload);
+function parseAllowedOrigins(
+  corsOrigin: string | readonly string[] | undefined
+): readonly string[] {
+  if (corsOrigin === undefined) {
+    return ["*"];
+  }
+  const rawList: readonly string[] =
+    typeof corsOrigin === "string" ? corsOrigin.split(",") : corsOrigin;
+  const cleaned = rawList
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+  return cleaned.length > 0 ? cleaned : ["*"];
 }
 
-function sendError(
-  res: ServerResponse,
+function resolveAllowOrigin(
+  requestOrigin: string | undefined,
+  allowedOrigins: readonly string[]
+): string | undefined {
+  if (allowedOrigins.includes("*")) {
+    return "*";
+  }
+  const trimmedOrigin = requestOrigin?.trim();
+  if (trimmedOrigin) {
+    return allowedOrigins.includes(trimmedOrigin) ? trimmedOrigin : undefined;
+  }
+  return allowedOrigins[0];
+}
+
+function corsHeaders(
+  allowOrigin: string | undefined,
+  includeVaryOrigin: boolean,
+  includeContentType = true
+): Record<string, string> {
+  return {
+    ...(includeContentType ? { "Content-Type": "application/json; charset=utf-8" } : {}),
+    ...(allowOrigin !== undefined ? { "Access-Control-Allow-Origin": allowOrigin } : {}),
+    ...(includeVaryOrigin ? { Vary: "Origin" } : {}),
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type"
+  };
+}
+
+function jsonResponse(
+  statusCode: number,
+  body: unknown,
+  allowOrigin: string | undefined,
+  includeVaryOrigin: boolean
+): DispatchHttpOutput {
+  return {
+    statusCode,
+    headers: corsHeaders(allowOrigin, includeVaryOrigin, true),
+    body: JSON.stringify(body)
+  };
+}
+
+function errorResponse(
   statusCode: number,
   code: string,
   message: string,
-  corsOrigin: string
-): void {
+  allowOrigin: string | undefined,
+  includeVaryOrigin: boolean
+): DispatchHttpOutput {
   const errorBody: ApiErrorResponse = {
     error: { code, message }
   };
-  sendJson(res, statusCode, errorBody, corsOrigin);
+  return jsonResponse(statusCode, errorBody, allowOrigin, includeVaryOrigin);
 }
 
-async function readJsonBody<T>(req: IncomingMessage): Promise<T> {
+function parseJsonPayload<T>(rawBody: string | undefined): T {
+  if (rawBody !== undefined && Buffer.byteLength(rawBody, "utf-8") > MAX_BODY_BYTES) {
+    throw new HttpRequestError(413, "PAYLOAD_TOO_LARGE", "Request body exceeds 1 MB limit.");
+  }
+
+  const trimmed = (rawBody ?? "").trim();
+  if (trimmed.length === 0) {
+    throw new HttpRequestError(400, "INVALID_JSON", "Request body must not be empty.");
+  }
+
+  try {
+    return JSON.parse(trimmed) as T;
+  } catch {
+    throw new HttpRequestError(400, "INVALID_JSON", "Request body is not valid JSON.");
+  }
+}
+
+async function readRawBody(req: IncomingMessage): Promise<string> {
   const chunks: Buffer[] = [];
   let totalBytes = 0;
 
@@ -121,55 +203,66 @@ async function readJsonBody<T>(req: IncomingMessage): Promise<T> {
     chunks.push(bufferChunk);
   }
 
-  const raw = Buffer.concat(chunks).toString("utf-8").trim();
-  if (raw.length === 0) {
-    throw new HttpRequestError(400, "INVALID_JSON", "Request body must not be empty.");
-  }
-
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
-    throw new HttpRequestError(400, "INVALID_JSON", "Request body is not valid JSON.");
-  }
+  return Buffer.concat(chunks).toString("utf-8");
 }
 
-export function createHttpHandler(options: HttpRouterOptions = {}): {
+function normalizePathname(rawPath: string): string {
+  const withoutQuery = rawPath.split("?")[0] ?? "/";
+  const trimmedTrailing = withoutQuery.replace(/\/+$/, "") || "/";
+  if (trimmedTrailing === "/api") {
+    return "/";
+  }
+  if (trimmedTrailing.startsWith("/api/")) {
+    return trimmedTrailing.slice(4);
+  }
+  return trimmedTrailing;
+}
+
+export function createHttpDispatcher(options: HttpRouterOptions = {}): {
   readonly container: BackendContainer;
-  readonly handleRequest: (req: IncomingMessage, res: ServerResponse) => Promise<void>;
+  readonly dispatch: (input: DispatchHttpInput) => Promise<DispatchHttpOutput>;
 } {
-  const corsOrigin = options.corsOrigin ?? "*";
+  const allowedOrigins = parseAllowedOrigins(options.corsOrigin);
+  const includeVaryOrigin = !allowedOrigins.includes("*");
   const clock = options.clock ?? options.container?.clock ?? (() => new Date());
   const container = options.container ?? createBackendContainer(clock);
 
-  const handleRequest = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
-    const method = (req.method ?? "GET").toUpperCase();
-    const requestUrl = new URL(req.url ?? "/", "http://localhost");
-    const pathname = requestUrl.pathname.replace(/\/+$/, "") || "/";
+  const dispatch = async (input: DispatchHttpInput): Promise<DispatchHttpOutput> => {
+    const method = input.method.toUpperCase();
+    const pathname = normalizePathname(input.path || "/");
+    const allowOrigin = resolveAllowOrigin(input.origin, allowedOrigins);
 
     if (method === "OPTIONS") {
-      res.writeHead(204, {
-        "Access-Control-Allow-Origin": corsOrigin,
-        "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-        "Access-Control-Allow-Headers": "Content-Type"
-      });
-      res.end();
-      return;
+      return {
+        statusCode: 204,
+        headers: corsHeaders(allowOrigin, includeVaryOrigin, false),
+        body: ""
+      };
     }
 
     try {
       if (pathname === "/health") {
         if (method !== "GET") {
-          sendError(res, 405, "METHOD_NOT_ALLOWED", "Use GET for /health.", corsOrigin);
-          return;
+          return errorResponse(
+            405,
+            "METHOD_NOT_ALLOWED",
+            "Use GET for /health.",
+            allowOrigin,
+            includeVaryOrigin
+          );
         }
-        sendJson(res, 200, createHealthStatus(clock()), corsOrigin);
-        return;
+        return jsonResponse(200, createHealthStatus(clock()), allowOrigin, includeVaryOrigin);
       }
 
       if (pathname === "/scenarios") {
         if (method !== "GET") {
-          sendError(res, 405, "METHOD_NOT_ALLOWED", "Use GET for /scenarios.", corsOrigin);
-          return;
+          return errorResponse(
+            405,
+            "METHOD_NOT_ALLOWED",
+            "Use GET for /scenarios.",
+            allowOrigin,
+            includeVaryOrigin
+          );
         }
         const nowIso = clock().toISOString();
         const body: ScenariosResponse = {
@@ -183,84 +276,147 @@ export function createHttpHandler(options: HttpRouterOptions = {}): {
             isStale: false
           }
         };
-        sendJson(res, 200, body, corsOrigin);
-        return;
+        return jsonResponse(200, body, allowOrigin, includeVaryOrigin);
       }
 
       if (pathname === "/trips") {
         if (method === "GET") {
           const trips = await container.tripService.listActiveTrips();
-          sendJson(res, 200, trips, corsOrigin);
-          return;
+          return jsonResponse(200, trips, allowOrigin, includeVaryOrigin);
         }
         if (method === "POST") {
-          const payload = await readJsonBody<CreateTripRequest>(req);
+          const payload = parseJsonPayload<CreateTripRequest>(input.rawBody);
           const created = await container.tripService.createTrip(payload);
-          sendJson(res, 201, created, corsOrigin);
-          return;
+          return jsonResponse(201, created, allowOrigin, includeVaryOrigin);
         }
-        sendError(res, 405, "METHOD_NOT_ALLOWED", "Use GET or POST for /trips.", corsOrigin);
-        return;
+        return errorResponse(
+          405,
+          "METHOD_NOT_ALLOWED",
+          "Use GET or POST for /trips.",
+          allowOrigin,
+          includeVaryOrigin
+        );
       }
 
       if (pathname === "/monitor/run") {
         if (method !== "POST") {
-          sendError(res, 405, "METHOD_NOT_ALLOWED", "Use POST for /monitor/run.", corsOrigin);
-          return;
+          return errorResponse(
+            405,
+            "METHOD_NOT_ALLOWED",
+            "Use POST for /monitor/run.",
+            allowOrigin,
+            includeVaryOrigin
+          );
         }
         const result = await container.monitorHandler.run();
-        sendJson(res, 200, result, corsOrigin);
-        return;
+        return jsonResponse(200, result, allowOrigin, includeVaryOrigin);
       }
 
       const simulateMatch = /^\/trips\/([^/]+)\/simulate$/.exec(pathname);
       if (simulateMatch) {
         if (method !== "POST") {
-          sendError(
-            res,
+          return errorResponse(
             405,
             "METHOD_NOT_ALLOWED",
             "Use POST for /trips/:tripId/simulate.",
-            corsOrigin
+            allowOrigin,
+            includeVaryOrigin
           );
-          return;
         }
         const tripId = decodeURIComponent(simulateMatch[1]!);
-        const payload = await readJsonBody<SimulateTripRequest>(req);
+        const payload = parseJsonPayload<SimulateTripRequest>(input.rawBody);
         const simulated = await container.tripService.simulateTrip(tripId, payload);
-        sendJson(res, 200, simulated, corsOrigin);
-        return;
+        return jsonResponse(200, simulated, allowOrigin, includeVaryOrigin);
       }
 
       const tripByIdMatch = /^\/trips\/([^/]+)$/.exec(pathname);
       if (tripByIdMatch) {
         if (method !== "GET") {
-          sendError(res, 405, "METHOD_NOT_ALLOWED", "Use GET for /trips/:tripId.", corsOrigin);
-          return;
+          return errorResponse(
+            405,
+            "METHOD_NOT_ALLOWED",
+            "Use GET for /trips/:tripId.",
+            allowOrigin,
+            includeVaryOrigin
+          );
         }
         const tripId = decodeURIComponent(tripByIdMatch[1]!);
         const found = await container.tripService.getTrip(tripId);
-        sendJson(res, 200, found, corsOrigin);
-        return;
+        return jsonResponse(200, found, allowOrigin, includeVaryOrigin);
       }
 
-      sendError(res, 404, "NOT_FOUND", `Route ${method} ${pathname} not found.`, corsOrigin);
+      return errorResponse(
+        404,
+        "NOT_FOUND",
+        `Route ${method} ${pathname} not found.`,
+        allowOrigin,
+        includeVaryOrigin
+      );
     } catch (error) {
       if (error instanceof HttpRequestError) {
-        sendError(res, error.statusCode, error.code, error.message, corsOrigin);
-        return;
+        return errorResponse(error.statusCode, error.code, error.message, allowOrigin, includeVaryOrigin);
       }
       if (error instanceof RiskValidationError) {
-        sendError(res, 400, "INVALID_INPUT", error.message, corsOrigin);
-        return;
+        return errorResponse(400, "INVALID_INPUT", error.message, allowOrigin, includeVaryOrigin);
       }
       if (error instanceof TripNotFoundError) {
-        sendError(res, 404, "TRIP_NOT_FOUND", error.message, corsOrigin);
-        return;
+        return errorResponse(404, "TRIP_NOT_FOUND", error.message, allowOrigin, includeVaryOrigin);
+      }
+      if (error instanceof TripConcurrencyError) {
+        return errorResponse(
+          409,
+          "CONCURRENT_MODIFICATION",
+          error.message,
+          allowOrigin,
+          includeVaryOrigin
+        );
       }
 
       const message = error instanceof Error ? error.message : "Unexpected server error.";
-      sendError(res, 500, "INTERNAL_ERROR", message, corsOrigin);
+      return errorResponse(500, "INTERNAL_ERROR", message, allowOrigin, includeVaryOrigin);
+    }
+  };
+
+  return { container, dispatch };
+}
+
+export function createHttpHandler(options: HttpRouterOptions = {}): {
+  readonly container: BackendContainer;
+  readonly handleRequest: (req: IncomingMessage, res: ServerResponse) => Promise<void>;
+} {
+  const { container, dispatch } = createHttpDispatcher(options);
+  const allowedOrigins = parseAllowedOrigins(options.corsOrigin);
+  const includeVaryOrigin = !allowedOrigins.includes("*");
+
+  const handleRequest = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    const rawOriginHeader = req.headers.origin;
+    const origin = Array.isArray(rawOriginHeader) ? rawOriginHeader[0] : rawOriginHeader;
+    const allowOrigin = resolveAllowOrigin(origin, allowedOrigins);
+    try {
+      const requestUrl = new URL(req.url ?? "/", "http://localhost");
+      const method = (req.method ?? "GET").toUpperCase();
+      const rawBody = method === "POST" ? await readRawBody(req) : undefined;
+      const result = await dispatch({
+        method,
+        path: requestUrl.pathname,
+        origin,
+        rawBody
+      });
+      res.writeHead(result.statusCode, result.headers);
+      res.end(result.body);
+    } catch (error) {
+      const output =
+        error instanceof HttpRequestError
+          ? errorResponse(error.statusCode, error.code, error.message, allowOrigin, includeVaryOrigin)
+          : errorResponse(
+              500,
+              "INTERNAL_ERROR",
+              error instanceof Error ? error.message : "Unexpected server error.",
+              allowOrigin,
+              includeVaryOrigin
+            );
+      res.writeHead(output.statusCode, output.headers);
+      res.end(output.body);
     }
   };
 

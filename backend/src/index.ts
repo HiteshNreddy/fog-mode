@@ -25,9 +25,16 @@ export type {
 } from "./providers/notificationAdapter.js";
 export { LocalNotificationAdapter } from "./providers/localNotificationAdapter.js";
 export type { RecordedLocalNotification } from "./providers/localNotificationAdapter.js";
+export { SnsNotificationAdapter } from "./providers/snsNotificationAdapter.js";
+export type { SnsNotificationAdapterOptions } from "./providers/snsNotificationAdapter.js";
 export type { AlertRepository, RecordAlertResult } from "./repositories/alertRepository.js";
+export { DynamoDbAlertRepository } from "./repositories/dynamoAlertRepository.js";
+export type { DynamoDbAlertRepositoryOptions } from "./repositories/dynamoAlertRepository.js";
 export { InMemoryAlertRepository } from "./repositories/inMemoryAlertRepository.js";
-export type { TripRepository } from "./repositories/tripRepository.js";
+export { TripConcurrencyError } from "./repositories/tripRepository.js";
+export type { SaveTripOptions, TripRepository } from "./repositories/tripRepository.js";
+export { DynamoDbTripRepository } from "./repositories/dynamoTripRepository.js";
+export type { DynamoDbTripRepositoryOptions } from "./repositories/dynamoTripRepository.js";
 export { InMemoryTripRepository } from "./repositories/inMemoryTripRepository.js";
 export {
   AlertEngine,
@@ -42,8 +49,25 @@ export type {
 } from "./services/tripService.js";
 export { MonitorHandler } from "./handlers/monitor.js";
 export type { MonitorHandlerDependencies } from "./handlers/monitor.js";
-export { createBackendContainer, createHttpHandler } from "./handlers/httpRouter.js";
-export type { BackendContainer, HttpRouterOptions } from "./handlers/httpRouter.js";
+export { createRuntimeContainer } from "./handlers/container.js";
+export type { RuntimeContainerOptions } from "./handlers/container.js";
+export { createApiGatewayHandler, handler as apiLambdaHandler } from "./handlers/apiLambda.js";
+export {
+  createScheduledMonitorLambda,
+  handler as monitorLambdaHandler
+} from "./handlers/monitorLambda.js";
+export {
+  createBackendContainer,
+  createHttpDispatcher,
+  createHttpHandler
+} from "./handlers/httpRouter.js";
+export type {
+  BackendContainer,
+  DispatchHttpInput,
+  DispatchHttpOutput,
+  HttpRouterOptions,
+  LocalBackendContainer
+} from "./handlers/httpRouter.js";
 export { startLocalServer } from "./handlers/localServer.js";
 export type { LocalServerInstance } from "./handlers/localServer.js";
 

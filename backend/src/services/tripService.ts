@@ -79,6 +79,8 @@ export class TripService {
     readonly fallbackDelayMin: number;
     readonly now: string | Date;
     readonly lastUpdateAtOverride?: string;
+    readonly persistedLastUpdateAt?: string;
+    readonly preferPersistedState?: boolean;
   }): Promise<{
     readonly delayMin: number;
     readonly assessment: EvaluateJourneyResponse;
@@ -93,6 +95,12 @@ export class TripService {
         now: params.now,
         ...(params.lastUpdateAtOverride !== undefined
           ? { lastUpdateAtOverride: params.lastUpdateAtOverride }
+          : {}),
+        ...(params.persistedLastUpdateAt !== undefined
+          ? { persistedLastUpdateAt: params.persistedLastUpdateAt }
+          : {}),
+        ...(params.preferPersistedState !== undefined
+          ? { preferPersistedState: params.preferPersistedState }
           : {})
       })
     ).then((feedReading) => {
@@ -293,6 +301,8 @@ export class TripService {
       ...(existing.scenarioId !== undefined ? { scenarioId: existing.scenarioId } : {}),
       fallbackDelayMin: existing.currentDelayMin,
       now: nowIso,
+      persistedLastUpdateAt: existing.assessment.dataSource.lastUpdateAt,
+      preferPersistedState: true,
       ...(lastUpdateAtOverride !== undefined ? { lastUpdateAtOverride } : {})
     });
 
@@ -328,7 +338,10 @@ export class TripService {
       updatedAt: nowIso
     };
 
-    await this.deps.tripRepository.save(updatedTrip);
+    await this.deps.tripRepository.save(updatedTrip, {
+      expectedStateEpoch: existing.stateEpoch,
+      expectedUpdatedAt: existing.updatedAt
+    });
 
     return {
       trip: updatedTrip,

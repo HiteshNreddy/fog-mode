@@ -1,4 +1,4 @@
-import type { AlertEventRecord } from "@fog-mode/shared";
+import type { AlertEventRecord, NotificationStatus } from "@fog-mode/shared";
 import type { AlertRepository, RecordAlertResult } from "./alertRepository.js";
 
 /**
@@ -29,6 +29,28 @@ export class InMemoryAlertRepository implements AlertRepository {
       recorded: true,
       record
     };
+  }
+
+  async updateDispatchStatus(
+    idempotencyKey: string,
+    notificationStatus: NotificationStatus,
+    notificationDetail: string
+  ): Promise<AlertEventRecord | null> {
+    const existing = this.byIdempotencyKey.get(idempotencyKey);
+    if (!existing) {
+      return null;
+    }
+    const updated: AlertEventRecord = {
+      ...existing,
+      notificationStatus,
+      notificationDetail
+    };
+    this.byIdempotencyKey.set(idempotencyKey, updated);
+    const idx = this.eventsInOrder.findIndex((item) => item.idempotencyKey === idempotencyKey);
+    if (idx >= 0) {
+      this.eventsInOrder[idx] = updated;
+    }
+    return updated;
   }
 
   async listByTripId(tripId: string): Promise<readonly AlertEventRecord[]> {

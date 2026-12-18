@@ -20,11 +20,13 @@ import {
   checkBackendHealth,
   createBackendTrip,
   fetchScenarios,
+  getApiConfiguration,
   getBackendTrip,
   listBackendTrips,
   runBackendMonitor,
   simulateBackendTrip
 } from "../lib/fogModeApi";
+import { createRelativeDemoJourney, isHistoricalJourney } from "../lib/journeyForm";
 
 export const ACTIVE_TRIP_STORAGE_KEY = "fog-mode.activeTripId";
 const DEFAULT_SIM_NOW = "2026-12-17T06:25:00+05:30";
@@ -306,7 +308,7 @@ export function createTripSessionStore(options?: {
       lastError: {
         statusCode: 404,
         code: "TRIP_NOT_FOUND",
-        message: `Trip "${missingTripId}" could not be restored from the local backend.`,
+        message: `Trip "${missingTripId}" could not be restored from the ${getApiConfiguration().isRemote ? "AWS" : "local"} backend.`,
         actionLabel: "Start New Trip Session"
       }
     });
@@ -329,6 +331,7 @@ export function createTripSessionStore(options?: {
       });
     } else {
       emit({
+        hydrationStatus: state.activeTrip ? "ready" : "error",
         lastError: classified
       });
     }
@@ -346,9 +349,9 @@ export function createTripSessionStore(options?: {
 
     try {
       const [_health, scenariosRes, tripsRes] = await Promise.all([
-        api.checkBackendHealth(900),
-        api.fetchScenarios(1500),
-        api.listBackendTrips(2500)
+        api.checkBackendHealth(),
+        api.fetchScenarios(),
+        api.listBackendTrips()
       ]);
 
       emit({
@@ -432,12 +435,19 @@ export function createTripSessionStore(options?: {
   ): Promise<TripRecord | null> => {
     const requestPayload: CreateTripRequest = isCreateTripRequest(input)
       ? input
-      : {
-          journey: input,
-          alertEmail: "traveller@fogmode.demo",
-          now: DEFAULT_SIM_NOW,
-          lastUpdateAt: DEFAULT_SIM_LAST_UPDATE
-        };
+      : isHistoricalJourney(input)
+        ? {
+            journey: input,
+            alertEmail: "traveller@fogmode.demo",
+            now: DEFAULT_SIM_NOW,
+            lastUpdateAt: DEFAULT_SIM_LAST_UPDATE
+          }
+        : {
+            journey: input,
+            alertEmail: "traveller@fogmode.demo",
+            now: new Date().toISOString(),
+            lastUpdateAt: new Date(Date.now() - 2 * 60_000).toISOString()
+          };
 
     retryAction = async () => {
       await createTrackedTrip(requestPayload);
@@ -460,7 +470,7 @@ export function createTripSessionStore(options?: {
 
       let updatedTrips: readonly TripRecord[] = [created.trip, ...state.trips.filter((t) => t.tripId !== created.trip.tripId)];
       try {
-        const listRes = await api.listBackendTrips(1500);
+        const listRes = await api.listBackendTrips();
         updatedTrips = listRes.trips;
       } catch {
         // Keep optimistic trip list entry if background refresh is unnecessary/fails
@@ -495,7 +505,13 @@ export function createTripSessionStore(options?: {
   };
 
   const createDemoTrip = async (): Promise<TripRecord | null> => {
-    return createTrackedTrip(STATIC_PREVIEW_SAMPLE.journey);
+    const seed = createRelativeDemoJourney();
+    return createTrackedTrip({
+      journey: seed.journey,
+      alertEmail: "traveller@fogmode.demo",
+      now: seed.now,
+      lastUpdateAt: seed.lastUpdateAt
+    });
   };
 
   const runSimulation = async (overrideDelay?: number, overrideAge?: number): Promise<void> => {
@@ -530,11 +546,12 @@ export function createTripSessionStore(options?: {
       let previousState = state.activeTrip?.assessment.state ?? STATIC_PREVIEW_SAMPLE.evaluation.state;
 
       if (!tripId) {
+        const seed = createRelativeDemoJourney();
         const created = await api.createBackendTrip({
-          journey: state.activeTrip?.journey ?? STATIC_PREVIEW_SAMPLE.journey,
+          journey: seed.journey,
           alertEmail: "traveller@fogmode.demo",
-          now: DEFAULT_SIM_NOW,
-          lastUpdateAt: DEFAULT_SIM_LAST_UPDATE
+          now: seed.now,
+          lastUpdateAt: seed.lastUpdateAt
         });
         tripId = created.trip.tripId;
         previousState = created.trip.assessment.state;
@@ -549,7 +566,11 @@ export function createTripSessionStore(options?: {
         });
       }
 
-      const simNow = state.activeTrip?.assessment.dataSource.fetchedAt ?? DEFAULT_SIM_NOW;
+      const currentJourney = state.activeTrip?.journey;
+      const simNow =
+        currentJourney && !isHistoricalJourney(currentJourney)
+          ? new Date().toISOString()
+          : (state.activeTrip?.assessment.dataSource.fetchedAt ?? DEFAULT_SIM_NOW);
       const result = await api.simulateBackendTrip(tripId, {
         delayMin: parsedDelay,
         feedAgeMin: parsedAge,
@@ -621,8 +642,8 @@ export function createTripSessionStore(options?: {
     });
 
     try {
-      const monitorResult = await api.runBackendMonitor(2500);
-      const tripsRes = await api.listBackendTrips(2500);
+      const monitorResult = await api.runBackendMonitor();
+      const tripsRes = await api.listBackendTrips();
 
       let refreshedTrip = state.activeTrip;
       let refreshedAlerts = state.alerts;
@@ -655,6 +676,13 @@ export function createTripSessionStore(options?: {
         }
       }
 
+      const activeTripDeduplicated =
+        state.activeTripId !== null &&
+        refreshedTrip !== null &&
+        refreshedTrip.active &&
+        freshIds.size === 0 &&
+        monitorResult.evaluatedCount > 0;
+
       emit({
         backendOnline: true,
         offlineMode: false,
@@ -664,9 +692,7 @@ export function createTripSessionStore(options?: {
         activeTrip: refreshedTrip,
         alerts: refreshedAlerts,
         newAlertIds: freshIds,
-        lastDeduplicated:
-          monitorResult.duplicatesSuppressed > 0 ||
-          (monitorResult.evaluatedCount > 0 && monitorResult.alertsRecorded === 0),
+        lastDeduplicated: activeTripDeduplicated,
         recoveryNotice,
         lastMonitorResult: monitorResult,
         monitorBusy: false,

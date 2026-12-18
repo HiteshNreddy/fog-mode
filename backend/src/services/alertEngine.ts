@@ -101,6 +101,18 @@ export class AlertEngine {
       ...(input.recipientEmail !== undefined ? { recipientEmail: input.recipientEmail } : {})
     });
 
+    if (
+      (dispatchResult.status !== record.notificationStatus ||
+        dispatchResult.detail !== record.notificationDetail) &&
+      typeof this.alertRepository.updateDispatchStatus === "function"
+    ) {
+      await this.alertRepository.updateDispatchStatus(
+        record.idempotencyKey,
+        dispatchResult.status,
+        dispatchResult.detail
+      );
+    }
+
     const finalRecord: AlertEventRecord = {
       ...record,
       notificationStatus: dispatchResult.status,
