@@ -12,7 +12,8 @@ import { createHealthStatus } from "../index.js";
 import type { FeedProvider } from "../providers/feedProvider.js";
 import { LocalNotificationAdapter } from "../providers/localNotificationAdapter.js";
 import type { NotificationAdapter } from "../providers/notificationAdapter.js";
-import { SimulatedFeedProvider } from "../providers/simulatedFeed.js";
+import { RailKitFeedProvider } from "../providers/railKitFeedProvider.js";
+import type { SimulatedFeedProvider } from "../providers/simulatedFeed.js";
 import type { AlertRepository } from "../repositories/alertRepository.js";
 import { InMemoryAlertRepository } from "../repositories/inMemoryAlertRepository.js";
 import { InMemoryTripRepository } from "../repositories/inMemoryTripRepository.js";
@@ -48,7 +49,7 @@ export interface BackendContainer {
 export interface LocalBackendContainer extends BackendContainer {
   readonly tripRepository: InMemoryTripRepository;
   readonly alertRepository: InMemoryAlertRepository;
-  readonly feedProvider: SimulatedFeedProvider;
+  readonly feedProvider: SimulatedFeedProvider | RailKitFeedProvider;
   readonly notificationAdapter: LocalNotificationAdapter;
 }
 
@@ -76,7 +77,7 @@ export function createBackendContainer(
 ): LocalBackendContainer {
   const tripRepository = new InMemoryTripRepository();
   const alertRepository = new InMemoryAlertRepository();
-  const feedProvider = new SimulatedFeedProvider();
+  const feedProvider = new RailKitFeedProvider({ clock });
   const notificationAdapter = new LocalNotificationAdapter();
   const alertEngine = new AlertEngine(alertRepository, notificationAdapter);
   const tripService = new TripService({

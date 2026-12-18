@@ -14,7 +14,8 @@
     "@aws-sdk/client-dynamodb": "^3.1193.0",
     "@aws-sdk/client-sns": "^3.1193.0",
     "@aws-sdk/lib-dynamodb": "^3.1193.0",
-    "@fog-mode/shared": "*"
+    "@fog-mode/shared": "*",
+    "railkit": "^6.0.5"
   },
   "devDependencies": {
     "@types/aws-lambda": "^8.10.165",

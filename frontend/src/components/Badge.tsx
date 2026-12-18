@@ -10,9 +10,9 @@ export interface BadgeProps {
 }
 
 const DEFAULT_LABELS: Readonly<Record<BadgeTone, string>> = {
-  SAFE: "SAFE",
-  AT_RISK: "AT_RISK",
-  MISSED: "MISSED",
+  SAFE: "Safe",
+  AT_RISK: "At Risk",
+  MISSED: "Missed",
   NEUTRAL: "DEMO_SIMULATED"
 };
 

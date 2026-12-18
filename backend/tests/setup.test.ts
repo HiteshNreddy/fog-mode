@@ -5,7 +5,7 @@ import { createHealthStatus } from "../src/index.js";
 describe("backend workspace foundation", () => {
   it("exposes expected shared domain constants", () => {
     expect(RISK_STATES).toEqual(["SAFE", "AT_RISK", "MISSED"]);
-    expect(DATA_MODES).toEqual(["DEMO_SIMULATED", "LIVE"]);
+    expect(DATA_MODES).toEqual(["DEMO_SIMULATED", "LIVE", "LIVE_RAILKIT"]);
   });
 
   it("reports DEMO_SIMULATED mode in health status", () => {

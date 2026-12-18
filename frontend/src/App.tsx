@@ -2,11 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { DataMode } from "@fog-mode/shared";
 import {
   AppShell,
-  Badge,
-  Card,
-  Panel,
-  RevealOnScroll,
-  SectionHeading,
+  Button,
+  LoadingState,
   SnowfallBackdrop,
   WinterLandscape,
   WinterLoader,
@@ -14,85 +11,68 @@ import {
   type WinterLoaderResult
 } from "./components";
 import { ConnectionPreview } from "./components/ConnectionPreview";
-import { DesignSpecimen } from "./components/DesignSpecimen";
+import { DemoControlsDrawer } from "./components/DemoControlsDrawer";
+import { JourneyPlannerForm } from "./components/JourneyPlannerForm";
+import { STATIC_PREVIEW_SAMPLE } from "./data/staticPreview";
 import { createTripSessionStore, useTripSession } from "./hooks/useTripSession";
-import { runViewTransition } from "./lib/motion";
+import { formatIndianTime } from "./lib/journeyForm";
 
 const ACTIVE_DATA_MODE: DataMode = "DEMO_SIMULATED";
 
 const NAV_ITEMS: readonly NavItem[] = [
-  { id: "preview", label: "Overview" },
-  { id: "specimen", label: "Specimen" },
-  { id: "methodology", label: "Methodology" }
+  { id: "plan", label: "Plan" },
+  { id: "status", label: "Status" }
 ];
 
-const NAV_ORDER: Readonly<Record<string, number>> = {
-  preview: 0,
-  specimen: 1,
-  methodology: 2
-};
-
-function readInitialNavId(): string {
+function readInitialMode(): "plan" | "status" {
   if (typeof window === "undefined") {
-    return "preview";
+    return "plan";
   }
   const hash = window.location.hash.replace(/^#/, "");
-  if (hash === "specimen" || hash === "methodology" || hash === "overview") {
-    return hash === "overview" ? "preview" : hash;
-  }
-  return "preview";
+  return hash === "status" ? "status" : "plan";
 }
 
 export function App(): React.JSX.Element {
-  const [activeNavId, setActiveNavId] = useState<string>(() => readInitialNavId());
-  const activeNavRef = useRef<string>(activeNavId);
-  const [navDirection, setNavDirection] = useState<"forward" | "back">("forward");
+  const [viewMode, setViewMode] = useState<"plan" | "status">(() => readInitialMode());
   const [heroStage, setHeroStage] = useState<"waiting" | "ready">(() =>
     typeof window === "undefined" ? "ready" : "waiting"
   );
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [dismissedToastId, setDismissedToastId] = useState<string | null>(null);
+
   const [sessionStore] = useState(() => createTripSessionStore());
   const tripSession = useTripSession(sessionStore);
+  const autoRoutedRef = useRef<boolean>(false);
 
   useEffect(() => {
     void sessionStore.bootstrap();
   }, [sessionStore]);
 
-  const navigateTo = useCallback(
-    (nextId: string, pushHistory = true) => {
-      const prevId = activeNavRef.current;
-      if (nextId === prevId) {
-        return;
-      }
-      activeNavRef.current = nextId;
-      const prevOrder = NAV_ORDER[prevId] ?? 0;
-      const nextOrder = NAV_ORDER[nextId] ?? 0;
-      setNavDirection(nextOrder < prevOrder ? "back" : "forward");
+  const switchMode = useCallback((next: "plan" | "status", pushHistory = true) => {
+    setViewMode(next);
+    if (pushHistory && typeof window !== "undefined") {
+      window.history.pushState({ viewMode: next }, "", `#${next}`);
+    }
+  }, []);
 
-      if (pushHistory && typeof window !== "undefined") {
-        const hashValue = nextId === "preview" ? "#overview" : `#${nextId}`;
-        window.history.pushState({ navId: nextId }, "", hashValue);
-      }
+  // If bootstrap restores an existing active trip and no explicit #plan hash was set, show the result
+  useEffect(() => {
+    if (autoRoutedRef.current || !tripSession.activeTrip) {
+      return;
+    }
+    autoRoutedRef.current = true;
+    const hash = typeof window !== "undefined" ? window.location.hash.replace(/^#/, "") : "";
+    if (hash !== "plan") {
+      setViewMode("status");
+    }
+  }, [tripSession.activeTrip]);
 
-      runViewTransition(() => {
-        setActiveNavId(nextId);
-      });
-    },
-    []
-  );
-
-  // Sync browser back & forward history events seamlessly with directional transition
   useEffect(() => {
     if (typeof window === "undefined") {
       return;
     }
     const onPopState = () => {
-      const targetId = readInitialNavId();
-      const prevId = activeNavRef.current;
-      activeNavRef.current = targetId;
-      const prevOrder = NAV_ORDER[prevId] ?? 0;
-      const nextOrder = NAV_ORDER[targetId] ?? 0;
-      setNavDirection(nextOrder < prevOrder ? "back" : "forward");
-      setActiveNavId(targetId);
+      setViewMode(readInitialMode());
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
@@ -108,134 +88,217 @@ export function App(): React.JSX.Element {
     [sessionStore]
   );
 
+  const activeJourney = tripSession.activeTrip?.journey ?? STATIC_PREVIEW_SAMPLE.journey;
+  const activeEval = tripSession.activeTrip?.assessment ?? STATIC_PREVIEW_SAMPLE.evaluation;
+  const activeDataMode: DataMode =
+    tripSession.activeTrip?.assessment.dataSource.mode ?? ACTIVE_DATA_MODE;
+  const showResult = viewMode === "status";
+
+  // Stepper step: 1 = Plan, 2 = Check, 3 = Backup
+  const currentStep = !showResult
+    ? 1
+    : activeEval.state === "MISSED" || activeEval.nextFeasibleService !== null
+      ? activeEval.state === "SAFE"
+        ? 2
+        : 3
+      : 2;
+
+  const latestToastAlert =
+    tripSession.alerts.find(
+      (a) => tripSession.newAlertIds.has(a.alertId) && a.alertId !== dismissedToastId
+    ) ?? null;
+
   return (
     <>
       <WinterLoader onComplete={handleLoaderComplete} />
 
       <AppShell
         navItems={NAV_ITEMS}
-        activeNavId={activeNavId}
-        onSelectNav={(id) => navigateTo(id, true)}
-        dataMode={ACTIVE_DATA_MODE}
+        activeNavId={viewMode}
+        onSelectNav={(id) => switchMode(id === "status" ? "status" : "plan", true)}
+        dataMode={activeDataMode}
+        onOpenDemoDrawer={() => setDrawerOpen(true)}
       >
-        {/* Persistent upper sky frame: single continuous SnowfallBackdrop never resets across routes */}
-        <div
-          className="fm-persistent-sky-host"
-          data-view={activeNavId === "preview" ? "hero" : "compact"}
-        >
+        <div className="fm-persistent-sky-host" data-view="compact-hero">
+          <div className="fm-fog-drift" aria-hidden="true" />
           <div className="fm-persistent-snow-frame">
             <SnowfallBackdrop />
           </div>
 
-          <div
-            key={activeNavId}
-            className="fm-page-stage"
-            data-direction={navDirection}
-          >
-            {activeNavId === "preview" ? (
-              <section
-                className="fm-sky-band fm-sky-band--hero fm-sky-band--persistent"
-                aria-labelledby="hero-route-heading"
-              >
-                <ConnectionPreview
-                  heroStage={heroStage}
-                  session={tripSession}
-                  onOpenSpecimen={() => navigateTo("specimen", true)}
-                  onOpenMethodology={() => navigateTo("methodology", true)}
-                />
-              </section>
-            ) : null}
+          {/* Focused 45vh / 35vh Hero with tight train crop */}
+          <section className="fm-hero-scene" aria-labelledby="hero-scene-heading">
+            <div className="fm-container fm-hero-scene__inner">
+              <div className="fm-hero-scene__copy">
+                <h1 id="hero-scene-heading" className="fm-hero-display">
+                  Will the fog let you make it?
+                </h1>
+                <p className="fm-hero-summary">
+                  Check your two-train transfer margin and backup options in seconds.
+                </p>
 
-            {activeNavId === "specimen" ? (
-              <DesignSpecimen showBackdrop={false} />
-            ) : null}
-
-            {activeNavId === "methodology" ? (
-              <div>
-                <section className="fm-sky-band fm-sky-band--compact fm-sky-band--persistent">
-                  <div className="fm-container fm-sky-band__inner">
-                    <div className="fm-hero-lead">
-                      <div className="fm-pill-row">
-                        <span className="fm-sky-pill">{ACTIVE_DATA_MODE}</span>
-                        <span className="fm-sky-pill fm-sky-pill--chai">
-                          RISK METHODOLOGY
-                        </span>
-                      </div>
-                      <div className="fm-headline-block">
-                        <h1 className="fm-hero-display">
-                          How Fog Mode Quantifies Connection Uncertainty
-                        </h1>
-                      </div>
-                      <p className="fm-hero-summary">
-                        Deterministic transfer math paired with explicit staleness bounds—never
-                        pretending old observations are certain.
-                      </p>
-                    </div>
-                  </div>
-                  <WinterLandscape showTrain={false} />
-                </section>
-
-                <div className="fm-editorial-band">
-                  <div className="fm-container fm-lower-band">
-                    <div className="fm-grid-3">
-                      <RevealOnScroll staggerIndex={0}>
-                        <Card tone="paper">
-                          <SectionHeading
-                            as="h2"
-                            kicker="Step 01"
-                            title="Platform Buffers"
-                            meta={<Badge tone="SAFE" label="3 / 8 / 10 MIN" />}
-                          />
-                          <Panel tone="icy">
-                            <p className="fm-state-box__body tabular-nums">
-                              Same platform adds 3 min; different platforms add 8 min;
-                              unknown platforms add 10 min on top of your personal buffer.
-                            </p>
-                          </Panel>
-                        </Card>
-                      </RevealOnScroll>
-                      <RevealOnScroll staggerIndex={1}>
-                        <Card tone="paper">
-                          <SectionHeading
-                            as="h2"
-                            kicker="Step 02"
-                            title="Telemetry Staleness"
-                            meta={<Badge tone="AT_RISK" label="±2 TO ±17 MIN" />}
-                          />
-                          <Panel tone="icy">
-                            <p className="fm-state-box__body tabular-nums">
-                              Uncertainty starts at ±2 min and grows by +1 min per 3 min of
-                              telemetry age (capped at ±17 min) so old data flags AT_RISK
-                              rather than false certainty.
-                            </p>
-                          </Panel>
-                        </Card>
-                      </RevealOnScroll>
-                      <RevealOnScroll staggerIndex={2}>
-                        <Card tone="paper">
-                          <SectionHeading
-                            as="h2"
-                            kicker="Step 03"
-                            title="Fallback Services"
-                            meta={<Badge tone="NEUTRAL" label={ACTIVE_DATA_MODE} />}
-                          />
-                          <Panel tone="icy">
-                            <p className="fm-state-box__body">
-                              When connections narrow or fail, Fog Mode scans the
-                              DEMO_SIMULATED timetable fixture for the earliest feasible
-                              service without inventing trains.
-                            </p>
-                          </Panel>
-                        </Card>
-                      </RevealOnScroll>
-                    </div>
-                  </div>
-                </div>
+                {/* Compact 3-step stepper */}
+                <ol className="fm-stepper" aria-label="Trip check steps">
+                  <li className="fm-stepper__item" data-active={currentStep === 1 ? "true" : "false"}>
+                    <span className="fm-stepper__icon" aria-hidden="true">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M12 20h9" />
+                        <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+                      </svg>
+                    </span>
+                    <span>Plan</span>
+                  </li>
+                  <li className="fm-stepper__sep" aria-hidden="true">→</li>
+                  <li className="fm-stepper__item" data-active={currentStep === 2 ? "true" : "false"}>
+                    <span className="fm-stepper__icon" aria-hidden="true">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                        <circle cx="12" cy="12" r="10" />
+                        <path d="m9 12 2 2 4-4" />
+                      </svg>
+                    </span>
+                    <span>Check</span>
+                  </li>
+                  <li className="fm-stepper__sep" aria-hidden="true">→</li>
+                  <li className="fm-stepper__item" data-active={currentStep === 3 ? "true" : "false"}>
+                    <span className="fm-stepper__icon" aria-hidden="true">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                        <rect x="4" y="3" width="16" height="14" rx="2" />
+                        <path d="M4 11h16M8 19l-2 3M16 19l2 3" />
+                      </svg>
+                    </span>
+                    <span>Backup</span>
+                  </li>
+                </ol>
               </div>
-            ) : null}
+            </div>
+
+            <div className="fm-hero-scene__train">
+              <div className="fm-train-headlight-glow" aria-hidden="true" />
+              <WinterLandscape />
+            </div>
+          </section>
+        </div>
+
+        {/* Overlapping Main Card Scene */}
+        <div className="fm-editorial-band fm-overlap-band">
+          <div className="fm-container fm-overlap-sheet">
+            {!showResult ? (
+              <div className="fm-main-card">
+                <JourneyPlannerForm
+                  active={viewMode === "plan"}
+                  hasActiveTrip={tripSession.activeTrip !== null}
+                  activeJourney={activeJourney}
+                  {...(tripSession.activeTrip?.alertEmail !== undefined
+                    ? { activeAlertEmail: tripSession.activeTrip.alertEmail }
+                    : {})}
+                  scenarios={tripSession.scenarios}
+                  creating={tripSession.creatingTrip}
+                  serverError={tripSession.createError}
+                  {...(tripSession.activeTrip
+                    ? {
+                        onCancel: () => switchMode("status", true),
+                        cancelLabel: "View current result"
+                      }
+                    : {})}
+                  onSubmitPayload={async (payload) => {
+                    const created = await tripSession.createTrackedTrip(payload);
+                    if (created !== null) {
+                      switchMode("status", true);
+                      return true;
+                    }
+                    return false;
+                  }}
+                />
+              </div>
+            ) : (
+              <div className="fm-stack">
+                {/* Collapsed Route Summary Bar with Edit button */}
+                <div className="fm-summary-bar" role="region" aria-label="Selected route summary">
+                  <div className="fm-summary-bar__route">
+                    <span className="fm-summary-bar__stops">
+                      {activeJourney.leg1.origin} → {activeJourney.leg1.destination} →{" "}
+                      {activeJourney.leg2.destination}
+                    </span>
+                    <span className="fm-summary-bar__meta fm-mono-data">
+                      {activeJourney.leg1.serviceId} ({formatIndianTime(activeJourney.leg1.scheduledTime)}) →{" "}
+                      {activeJourney.leg2.serviceId} ({formatIndianTime(activeJourney.leg2.scheduledTime)})
+                    </span>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      tripSession.clearCreateError();
+                      switchMode("plan", true);
+                    }}
+                  >
+                    Edit
+                  </Button>
+                </div>
+
+                {tripSession.creatingTrip ? (
+                  <LoadingState label="Checking fog conditions..." />
+                ) : (
+                  <ConnectionPreview
+                    heroStage={heroStage}
+                    session={tripSession}
+                    onOpenPlanTrip={() => {
+                      tripSession.clearCreateError();
+                      switchMode("plan", true);
+                    }}
+                    onOpenDemoDrawer={() => setDrawerOpen(true)}
+                  />
+                )}
+              </div>
+            )}
           </div>
         </div>
       </AppShell>
+
+      {/* Floating Demo Controls Button (bottom right) */}
+      <button
+        type="button"
+        className="fm-fab-demo"
+        onClick={() => setDrawerOpen(true)}
+        aria-label="Open Demo controls"
+      >
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <line x1="4" y1="21" x2="4" y2="14" />
+          <line x1="4" y1="10" x2="4" y2="3" />
+          <line x1="12" y1="21" x2="12" y2="12" />
+          <line x1="12" y1="8" x2="12" y2="3" />
+          <line x1="20" y1="21" x2="20" y2="16" />
+          <line x1="20" y1="12" x2="20" y2="3" />
+          <line x1="1" y1="14" x2="7" y2="14" />
+          <line x1="9" y1="8" x2="15" y2="8" />
+          <line x1="17" y1="16" x2="23" y2="16" />
+        </svg>
+        <span>Demo controls</span>
+      </button>
+
+      {/* Alert Toast */}
+      {latestToastAlert ? (
+        <div className="fm-toast" role="status" aria-live="polite">
+          <div>
+            <strong>
+              Status changed: {latestToastAlert.previousState} → {latestToastAlert.currentState}
+            </strong>
+            <p className="fm-field__hint">{latestToastAlert.notificationDetail}</p>
+          </div>
+          <button
+            type="button"
+            className="fm-text-action"
+            onClick={() => setDismissedToastId(latestToastAlert.alertId)}
+          >
+            Dismiss
+          </button>
+        </div>
+      ) : null}
+
+      <DemoControlsDrawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        session={tripSession}
+      />
     </>
   );
 }
