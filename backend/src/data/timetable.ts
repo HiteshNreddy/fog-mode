@@ -97,5 +97,35 @@ export const DEMO_TIMETABLE: readonly TimetableService[] = [
     scheduledArrival: "2026-12-17T23:55:00Z",
     platform: "2",
     dataMode: "DEMO_SIMULATED"
+  },
+  {
+    serviceId: "FM-272",
+    lineName: "Western Ghats Express (Next Service)",
+    origin: "Mysuru Junction",
+    destination: "Mangaluru Central",
+    scheduledDeparture: "2026-12-17T07:20:00+05:30",
+    scheduledArrival: "2026-12-17T13:45:00+05:30",
+    platform: "2",
+    dataMode: "DEMO_SIMULATED"
+  },
+  {
+    serviceId: "FM-274",
+    lineName: "Karavali Winter Special",
+    origin: "Mysuru Junction",
+    destination: "Mangaluru Central",
+    scheduledDeparture: "2026-12-17T08:35:00+05:30",
+    scheduledArrival: "2026-12-17T14:55:00+05:30",
+    platform: "3",
+    dataMode: "DEMO_SIMULATED"
+  },
+  {
+    serviceId: "FM-276",
+    lineName: "Malabar Coastal Express",
+    origin: "Mysuru Junction",
+    destination: "Mangaluru Central",
+    scheduledDeparture: "2026-12-17T10:15:00+05:30",
+    scheduledArrival: "2026-12-17T16:40:00+05:30",
+    platform: "2",
+    dataMode: "DEMO_SIMULATED"
   }
 ];

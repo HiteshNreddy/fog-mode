@@ -1,8 +1,33 @@
 import { describe, expect, it } from "vitest";
+import type { JourneyInput } from "@fog-mode/shared";
 import { findNextFeasibleService } from "../src/core/nextService.js";
 import { evaluateConnectionRisk } from "../src/core/riskEngine.js";
 import { SCENARIO_PRESETS } from "../src/data/scenarios.js";
 import { DEMO_TIMETABLE } from "../src/data/timetable.js";
+
+function createIndianCorridorJourney(estimatedDelayMin = 3): JourneyInput {
+  return {
+    userBufferMin: 4,
+    leg1: {
+      serviceId: "FM-165",
+      lineName: "Kaveri Express",
+      origin: "Bengaluru City",
+      destination: "Mysuru Junction",
+      scheduledTime: "2026-12-17T06:30:00+05:30",
+      estimatedDelayMin,
+      platform: "2"
+    },
+    leg2: {
+      serviceId: "FM-268",
+      lineName: "Western Ghats Express",
+      origin: "Mysuru Junction",
+      destination: "Mangaluru Central",
+      scheduledTime: "2026-12-17T06:51:00+05:30",
+      estimatedDelayMin: 0,
+      platform: "4"
+    }
+  };
+}
 
 describe("nextService", () => {
   it("finds the earliest feasible connecting service from fixtures for Heavy Delay", () => {
@@ -104,5 +129,59 @@ describe("nextService", () => {
 
     expect(next?.service.serviceId).toBe("FM-210");
     expect(next?.slackMin).toBe(8);
+  });
+
+  it("resolves FM-272 for the Indian Bengaluru -> Mysuru -> Mangaluru corridor", () => {
+    const indianJourney = createIndianCorridorJourney(3);
+
+    // Predicted arrival 06:33+05:30 on platform 2; FM-272 departs 07:20+05:30 on platform 2
+    // Same platform (3 min) + user buffer (4 min) = 7 min -> ready 06:40 -> +40 min slack
+    const next = findNextFeasibleService({
+      journey: indianJourney,
+      predictedArrival1: "2026-12-17T06:33:00+05:30",
+      uncertaintyMin: 3,
+      timetable: DEMO_TIMETABLE
+    });
+
+    expect(next).not.toBeNull();
+    expect(next?.service.serviceId).toBe("FM-272");
+    expect(next?.service.origin).toBe("Mysuru Junction");
+    expect(next?.service.destination).toBe("Mangaluru Central");
+    expect(next?.service.dataMode).toBe("DEMO_SIMULATED");
+    expect(next?.transferNeededMin).toBe(7);
+    expect(next?.slackMin).toBe(40);
+    expect(next?.isTentativeDueToStaleData).toBe(false);
+  });
+
+  it("skips FM-272 and selects FM-274 when predicted arrival plus transfer time misses 07:20", () => {
+    const indianJourney = createIndianCorridorJourney(45);
+
+    // Predicted arrival 07:15+05:30 -> ready for FM-272 at 07:22+05:30 > 07:20+05:30 (infeasible).
+    // Next feasible FM-274 departs 08:35+05:30 on platform 3 (different=8 + user=4 = 12 min -> ready 07:27 -> +68 min slack).
+    const next = findNextFeasibleService({
+      journey: indianJourney,
+      predictedArrival1: "2026-12-17T07:15:00+05:30",
+      uncertaintyMin: 3,
+      timetable: DEMO_TIMETABLE
+    });
+
+    expect(next).not.toBeNull();
+    expect(next?.service.serviceId).toBe("FM-274");
+    expect(next?.slackMin).toBe(68);
+  });
+
+  it("marks Indian corridor onward recommendation as tentative when telemetry uncertainty exceeds slack", () => {
+    const indianJourney = createIndianCorridorJourney(3);
+
+    const next = findNextFeasibleService({
+      journey: indianJourney,
+      predictedArrival1: "2026-12-17T06:33:00+05:30",
+      uncertaintyMin: 42,
+      timetable: DEMO_TIMETABLE
+    });
+
+    expect(next?.service.serviceId).toBe("FM-272");
+    expect(next?.slackMin).toBe(40);
+    expect(next?.isTentativeDueToStaleData).toBe(true);
   });
 });

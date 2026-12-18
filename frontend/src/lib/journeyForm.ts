@@ -1,0 +1,364 @@
+import type {
+  CreateTripRequest,
+  JourneyInput,
+  PlatformRelation,
+  ScenarioPreset
+} from "@fog-mode/shared";
+
+const ISO_TZ_REGEX =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(Z|([+-])(\d{2}):(\d{2}))$/;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MS_PER_MINUTE = 60_000;
+
+export const INDIAN_CORRIDOR_SCENARIO: ScenarioPreset = {
+  id: "indian-corridor-demo",
+  title: "Indian Winter Corridor (Bengaluru → Mysuru → Mangaluru)",
+  description:
+    "Kaveri Express → Western Ghats Express via Mysuru Junction (starts SAFE with 1-minute-old DEMO_SIMULATED telemetry).",
+  expectedState: "SAFE",
+  now: "2026-12-17T06:25:00+05:30",
+  lastUpdateAt: "2026-12-17T06:24:00+05:30",
+  journey: {
+    userBufferMin: 4,
+    leg1: {
+      serviceId: "FM-165",
+      lineName: "Kaveri Express",
+      origin: "Bengaluru City",
+      destination: "Mysuru Junction",
+      scheduledTime: "2026-12-17T06:30:00+05:30",
+      estimatedDelayMin: 0,
+      platform: "2"
+    },
+    leg2: {
+      serviceId: "FM-268",
+      lineName: "Western Ghats Express",
+      origin: "Mysuru Junction",
+      destination: "Mangaluru Central",
+      scheduledTime: "2026-12-17T06:51:00+05:30",
+      estimatedDelayMin: 0,
+      platform: "4"
+    }
+  }
+};
+
+export interface JourneyFormValues {
+  readonly selectedPresetId: string;
+  readonly leg1Origin: string;
+  readonly leg1Destination: string;
+  readonly leg1ServiceId: string;
+  readonly leg1LineName: string;
+  readonly leg1ScheduledTime: string;
+  readonly leg1EstimatedDelayMin: string;
+  readonly leg1Platform: string;
+  readonly leg2Origin: string;
+  readonly leg2Destination: string;
+  readonly leg2ServiceId: string;
+  readonly leg2LineName: string;
+  readonly leg2ScheduledTime: string;
+  readonly leg2Platform: string;
+  readonly userBufferMin: string;
+  readonly platformRelation: PlatformRelation;
+  readonly alertEmail: string;
+}
+
+export type JourneyFormField = keyof JourneyFormValues | "form";
+export type JourneyFormErrors = Partial<Record<JourneyFormField, string>>;
+
+export function parseTimezoneIsoMs(value: string): number | null {
+  if (typeof value !== "string" || value.trim().length === 0) {
+    return null;
+  }
+  const trimmed = value.trim();
+  const match = ISO_TZ_REGEX.exec(trimmed);
+  if (!match) {
+    return null;
+  }
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = match[6] ? Number(match[6]) : 0;
+  const ms = match[7] ? Number(match[7].padEnd(3, "0")) : 0;
+  const tzToken = match[8]!;
+
+  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) {
+    return null;
+  }
+
+  const localAsUtcMs = Date.UTC(year, month - 1, day, hour, minute, second, ms);
+  const check = new Date(localAsUtcMs);
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== day
+  ) {
+    return null;
+  }
+
+  if (tzToken === "Z") {
+    return localAsUtcMs;
+  }
+
+  const sign = match[9] === "-" ? -1 : 1;
+  const offsetHours = Number(match[10]);
+  const offsetMinutes = Number(match[11]);
+  if (offsetHours > 23 || offsetMinutes > 59) {
+    return null;
+  }
+
+  return localAsUtcMs - sign * (offsetHours * 60 + offsetMinutes) * MS_PER_MINUTE;
+}
+
+export function inferPlatformRelation(
+  platform1: string | undefined,
+  platform2: string | undefined
+): PlatformRelation {
+  const p1 = platform1?.trim() ?? "";
+  const p2 = platform2?.trim() ?? "";
+  if (!p1 || !p2) {
+    return "unknown";
+  }
+  return p1.toLowerCase() === p2.toLowerCase() ? "same" : "different";
+}
+
+export function journeyToFormValues(
+  journey: JourneyInput,
+  options?: { readonly selectedPresetId?: string; readonly alertEmail?: string }
+): JourneyFormValues {
+  const p1 = journey.leg1.platform ?? "";
+  const p2 = journey.leg2.platform ?? "";
+  return {
+    selectedPresetId: options?.selectedPresetId ?? "",
+    leg1Origin: journey.leg1.origin,
+    leg1Destination: journey.leg1.destination,
+    leg1ServiceId: journey.leg1.serviceId,
+    leg1LineName: journey.leg1.lineName,
+    leg1ScheduledTime: journey.leg1.scheduledTime,
+    leg1EstimatedDelayMin: String(journey.leg1.estimatedDelayMin),
+    leg1Platform: p1,
+    leg2Origin: journey.leg2.origin,
+    leg2Destination: journey.leg2.destination,
+    leg2ServiceId: journey.leg2.serviceId,
+    leg2LineName: journey.leg2.lineName,
+    leg2ScheduledTime: journey.leg2.scheduledTime,
+    leg2Platform: p2,
+    userBufferMin: String(journey.userBufferMin),
+    platformRelation: inferPlatformRelation(p1, p2),
+    alertEmail: options?.alertEmail ?? ""
+  };
+}
+
+export function scenarioToFormValues(
+  scenario: ScenarioPreset,
+  existingAlertEmail = ""
+): JourneyFormValues {
+  return journeyToFormValues(scenario.journey, {
+    selectedPresetId: scenario.id,
+    alertEmail: existingAlertEmail
+  });
+}
+
+export function validateJourneyForm(values: JourneyFormValues): JourneyFormErrors {
+  const errors: JourneyFormErrors = {};
+
+  if (values.leg1Origin.trim().length === 0) {
+    errors.leg1Origin = "Leg 1 origin station is required.";
+  }
+  if (values.leg1Destination.trim().length === 0) {
+    errors.leg1Destination = "Leg 1 transfer station is required.";
+  }
+  if (values.leg1ServiceId.trim().length === 0) {
+    errors.leg1ServiceId = "Leg 1 service ID is required.";
+  }
+  if (values.leg1LineName.trim().length === 0) {
+    errors.leg1LineName = "Leg 1 train or line name is required.";
+  }
+
+  if (values.leg2Origin.trim().length === 0) {
+    errors.leg2Origin = "Leg 2 transfer station is required.";
+  } else if (
+    values.leg1Destination.trim().length > 0 &&
+    values.leg1Destination.trim().toLowerCase() !== values.leg2Origin.trim().toLowerCase()
+  ) {
+    errors.leg2Origin = "Leg 2 transfer station must match Leg 1 arrival station.";
+  }
+
+  if (values.leg2Destination.trim().length === 0) {
+    errors.leg2Destination = "Destination station is required.";
+  }
+  if (values.leg2ServiceId.trim().length === 0) {
+    errors.leg2ServiceId = "Leg 2 service ID is required.";
+  }
+  if (values.leg2LineName.trim().length === 0) {
+    errors.leg2LineName = "Leg 2 train or line name is required.";
+  }
+
+  const arrival1Ms = parseTimezoneIsoMs(values.leg1ScheduledTime);
+  if (arrival1Ms === null) {
+    errors.leg1ScheduledTime =
+      "Use a valid timezone-aware ISO-8601 timestamp (e.g. 2026-12-17T06:30:00+05:30 or Z).";
+  }
+
+  const departure2Ms = parseTimezoneIsoMs(values.leg2ScheduledTime);
+  if (departure2Ms === null) {
+    errors.leg2ScheduledTime =
+      "Use a valid timezone-aware ISO-8601 timestamp (e.g. 2026-12-17T06:51:00+05:30 or Z).";
+  } else if (arrival1Ms !== null && departure2Ms <= arrival1Ms) {
+    errors.leg2ScheduledTime =
+      "Leg 2 scheduled departure must be strictly after Leg 1 arrival.";
+  }
+
+  const delayTrimmed = values.leg1EstimatedDelayMin.trim();
+  const delayNum = Number(delayTrimmed);
+  if (delayTrimmed.length === 0 || !Number.isFinite(delayNum) || delayNum < 0) {
+    errors.leg1EstimatedDelayMin = "Estimated delay must be 0 or more minutes.";
+  }
+
+  const bufferTrimmed = values.userBufferMin.trim();
+  const bufferNum = Number(bufferTrimmed);
+  if (bufferTrimmed.length === 0 || !Number.isFinite(bufferNum) || bufferNum < 0) {
+    errors.userBufferMin = "Transfer buffer must be 0 or more minutes.";
+  }
+
+  if (
+    values.platformRelation !== "same" &&
+    values.platformRelation !== "different" &&
+    values.platformRelation !== "unknown"
+  ) {
+    errors.platformRelation = "Select same, different, or unknown platform relationship.";
+  } else {
+    const p1 = values.leg1Platform.trim();
+    const p2 = values.leg2Platform.trim();
+    if (values.platformRelation === "same") {
+      if (!p1 || !p2) {
+        errors.platformRelation =
+          "Enter matching Leg 1 and Leg 2 platforms for same-platform transfers.";
+      } else if (p1.toLowerCase() !== p2.toLowerCase()) {
+        errors.platformRelation =
+          "Leg 1 and Leg 2 platforms must match when Same Platform is selected.";
+      }
+    } else if (values.platformRelation === "different") {
+      if (!p1 || !p2) {
+        errors.platformRelation =
+          "Enter both Leg 1 and Leg 2 platforms for different-platform transfers.";
+      } else if (p1.toLowerCase() === p2.toLowerCase()) {
+        errors.platformRelation =
+          "Leg 1 and Leg 2 platforms must differ when Different Platforms is selected.";
+      }
+    } else if (p1.length > 0 && p2.length > 0) {
+      errors.platformRelation =
+        "Clear at least one platform when Unknown Platform is selected.";
+    }
+  }
+
+  const emailTrimmed = values.alertEmail.trim();
+  if (emailTrimmed.length > 0 && !EMAIL_REGEX.test(emailTrimmed)) {
+    errors.alertEmail = "Enter a valid alert email address or leave blank.";
+  }
+
+  return errors;
+}
+
+function isUnmodifiedPresetDelay(
+  preset: ScenarioPreset | undefined,
+  delayNum: number
+): boolean {
+  return preset !== undefined && preset.journey.leg1.estimatedDelayMin === delayNum;
+}
+
+export function buildCreateTripPayload(
+  values: JourneyFormValues,
+  scenarios: readonly ScenarioPreset[]
+): CreateTripRequest {
+  const delayNum = Number(values.leg1EstimatedDelayMin.trim());
+  const bufferNum = Number(values.userBufferMin.trim());
+  const p1 = values.leg1Platform.trim();
+  const p2 = values.leg2Platform.trim();
+  const emailTrimmed = values.alertEmail.trim();
+
+  const matchedPreset = values.selectedPresetId
+    ? scenarios.find((s) => s.id === values.selectedPresetId)
+    : undefined;
+
+  const arrival1Ms = parseTimezoneIsoMs(values.leg1ScheduledTime);
+  const fallbackNowIso =
+    arrival1Ms !== null
+      ? new Date(arrival1Ms - 5 * MS_PER_MINUTE).toISOString()
+      : "2026-12-17T06:25:00+05:30";
+  const fallbackUpdateIso =
+    arrival1Ms !== null
+      ? new Date(arrival1Ms - 29 * MS_PER_MINUTE).toISOString()
+      : "2026-12-17T06:01:00+05:30";
+
+  const journey: JourneyInput = {
+    userBufferMin: bufferNum,
+    leg1: {
+      serviceId: values.leg1ServiceId.trim(),
+      lineName: values.leg1LineName.trim(),
+      origin: values.leg1Origin.trim(),
+      destination: values.leg1Destination.trim(),
+      scheduledTime: values.leg1ScheduledTime.trim(),
+      estimatedDelayMin: delayNum,
+      ...(values.platformRelation !== "unknown" && p1 ? { platform: p1 } : {})
+    },
+    leg2: {
+      serviceId: values.leg2ServiceId.trim(),
+      lineName: values.leg2LineName.trim(),
+      origin: values.leg2Origin.trim(),
+      destination: values.leg2Destination.trim(),
+      scheduledTime: values.leg2ScheduledTime.trim(),
+      estimatedDelayMin: 0,
+      ...(values.platformRelation !== "unknown" && p2 ? { platform: p2 } : {})
+    }
+  };
+
+  return {
+    journey,
+    ...(isUnmodifiedPresetDelay(matchedPreset, delayNum) && matchedPreset
+      ? {
+          scenarioId: matchedPreset.id,
+          now: matchedPreset.now,
+          lastUpdateAt: matchedPreset.lastUpdateAt
+        }
+      : matchedPreset
+        ? {
+            now: matchedPreset.now,
+            lastUpdateAt: matchedPreset.lastUpdateAt
+          }
+        : {
+            now: fallbackNowIso,
+            lastUpdateAt: fallbackUpdateIso
+          }),
+    ...(emailTrimmed ? { alertEmail: emailTrimmed } : {})
+  };
+}
+
+export function formatIndianTime(iso: string): string {
+  const ms = parseTimezoneIsoMs(iso);
+  if (ms === null) {
+    return iso;
+  }
+  const formatted = new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23"
+  }).format(new Date(ms));
+  return `${formatted} IST`;
+}
+
+export function formatIndianDateTime(iso: string): string {
+  const ms = parseTimezoneIsoMs(iso);
+  if (ms === null) {
+    return iso;
+  }
+  const datePart = new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "short"
+  }).format(new Date(ms));
+  const timePart = formatIndianTime(iso);
+  return `${datePart}, ${timePart}`;
+}

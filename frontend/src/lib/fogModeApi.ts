@@ -2,10 +2,12 @@ import type {
   ApiErrorResponse,
   CreateTripRequest,
   HealthResponse,
+  MonitorRunResult,
   ScenariosResponse,
   SimulateTripRequest,
   SimulateTripResponse,
-  TripResponse
+  TripResponse,
+  TripsListResponse
 } from "@fog-mode/shared";
 
 export class BackendApiError extends Error {
@@ -19,9 +21,39 @@ export class BackendApiError extends Error {
   }
 }
 
-async function fetchJson<T>(input: string, init?: RequestInit & { timeoutMs?: number }): Promise<T> {
+function defaultErrorCodeForStatus(status: number): string {
+  switch (status) {
+    case 400:
+      return "INVALID_INPUT";
+    case 404:
+      return "NOT_FOUND";
+    case 503:
+      return "SERVICE_UNAVAILABLE";
+    case 504:
+      return "GATEWAY_TIMEOUT";
+    default:
+      return "HTTP_ERROR";
+  }
+}
+
+async function parseJsonBody<T>(response: Response): Promise<T | ApiErrorResponse | null> {
+  const text = await response.text();
+  if (!text.trim()) {
+    return null;
+  }
+  try {
+    return JSON.parse(text) as T | ApiErrorResponse;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchJson<T>(
+  input: string,
+  options?: RequestInit & { timeoutMs?: number }
+): Promise<T> {
   const controller = new AbortController();
-  const timeoutMs = init?.timeoutMs ?? 2500;
+  const { timeoutMs = 2500, headers, ...init } = options ?? {};
   const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
 
   try {
@@ -29,18 +61,35 @@ async function fetchJson<T>(input: string, init?: RequestInit & { timeoutMs?: nu
       ...init,
       headers: {
         "Content-Type": "application/json",
-        ...(init?.headers ?? {})
+        ...(headers ?? {})
       },
       signal: controller.signal
     });
 
-    const data = (await response.json()) as T | ApiErrorResponse;
+    const data = await parseJsonBody<T>(response);
+
     if (!response.ok) {
-      const err = data as ApiErrorResponse;
+      const err = data as ApiErrorResponse | null;
+      // Local dev proxy (Vite) returns 500/502 without JSON ApiErrorResponse when upstream :3001 is down.
+      if (!err?.error && (response.status === 500 || response.status === 502)) {
+        throw new BackendApiError(
+          503,
+          "BACKEND_UNREACHABLE",
+          "Local backend API (/api) is currently unreachable."
+        );
+      }
       throw new BackendApiError(
         response.status,
-        err?.error?.code ?? "HTTP_ERROR",
+        err?.error?.code ?? defaultErrorCodeForStatus(response.status),
         err?.error?.message ?? `Request failed with status ${response.status}.`
+      );
+    }
+
+    if (data === null) {
+      throw new BackendApiError(
+        502,
+        "INVALID_RESPONSE",
+        "Backend returned an empty or invalid JSON response."
       );
     }
 
@@ -70,6 +119,13 @@ export async function fetchScenarios(timeoutMs = 1500): Promise<ScenariosRespons
   return fetchJson<ScenariosResponse>("/api/scenarios", { method: "GET", timeoutMs });
 }
 
+export async function listBackendTrips(timeoutMs = 2500): Promise<TripsListResponse> {
+  return fetchJson<TripsListResponse>("/api/trips", {
+    method: "GET",
+    timeoutMs
+  });
+}
+
 export async function createBackendTrip(payload: CreateTripRequest): Promise<TripResponse> {
   return fetchJson<TripResponse>("/api/trips", {
     method: "POST",
@@ -94,4 +150,12 @@ export async function simulateBackendTrip(
       body: JSON.stringify(payload)
     }
   );
+}
+
+export async function runBackendMonitor(timeoutMs = 2500): Promise<MonitorRunResult> {
+  return fetchJson<MonitorRunResult>("/api/monitor/run", {
+    method: "POST",
+    body: JSON.stringify({}),
+    timeoutMs
+  });
 }

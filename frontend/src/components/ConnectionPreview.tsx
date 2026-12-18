@@ -1,41 +1,26 @@
-import { useCallback, useRef, useState, type CSSProperties } from "react";
-import type {
-  AlertEventRecord,
-  EvaluateJourneyResponse,
-  JourneyInput,
-  ScenarioPreset
-} from "@fog-mode/shared";
+import { useState, type CSSProperties } from "react";
 import { STATIC_PREVIEW_SAMPLE } from "../data/staticPreview";
-import {
-  createBackendTrip,
-  fetchScenarios,
-  simulateBackendTrip
-} from "../lib/fogModeApi";
+import type { TripSessionController } from "../hooks/useTripSession";
+import { formatIndianDateTime, formatIndianTime } from "../lib/journeyForm";
 import { useAnimatedNumber } from "../lib/motion";
 import { Badge } from "./Badge";
-import { Button, type ButtonFeedback } from "./Button";
+import { Button } from "./Button";
 import { Dropdown } from "./Dropdown";
-import { ErrorState } from "./FeedbackStates";
-import { Input, Select } from "./FormControls";
-import { Modal } from "./Modal";
+import { EmptyState, ErrorState, LoadingState } from "./FeedbackStates";
+import { Input } from "./FormControls";
+import { JourneyCreatorModal } from "./JourneyCreatorModal";
 import { PixelChaiCup, PixelSnowCap } from "./PixelArtAccents";
 import { RevealOnScroll } from "./RevealOnScroll";
 import { StatusIndicator } from "./StatusIndicator";
 import { WinterLandscape } from "./WinterLandscape";
 
-function formatLocalClock(iso: string): string {
-  return `${iso.slice(11, 16)} IST`;
-}
-
 export interface ConnectionPreviewProps {
   readonly heroStage?: "waiting" | "ready";
-  readonly backendOnline?: boolean;
+  readonly session: TripSessionController;
   readonly renderBackdrop?: boolean;
   readonly onOpenSpecimen: () => void;
   readonly onOpenMethodology: () => void;
 }
-
-type LowerSectionTab = "transfer" | "alerts";
 
 interface SimulationPresetOption {
   readonly id: string;
@@ -54,53 +39,45 @@ const SIMULATION_PRESETS: readonly SimulationPresetOption[] = [
 
 export function ConnectionPreview({
   heroStage = "ready",
-  backendOnline = false,
+  session,
   onOpenSpecimen,
   onOpenMethodology
 }: ConnectionPreviewProps): React.JSX.Element {
-  const [activeTab, setActiveTab] = useState<LowerSectionTab>("transfer");
+  const activeJourney = session.activeTrip?.journey ?? STATIC_PREVIEW_SAMPLE.journey;
+  const activeEval = session.activeTrip?.assessment ?? STATIC_PREVIEW_SAMPLE.evaluation;
+  const activeDelayMin =
+    session.activeTrip?.currentDelayMin ?? STATIC_PREVIEW_SAMPLE.journey.leg1.estimatedDelayMin;
 
-  // Active journey & backend-driven risk assessment (initialized to illustrative static demo)
-  const [activeJourney, setActiveJourney] = useState<JourneyInput>(
-    STATIC_PREVIEW_SAMPLE.journey
-  );
-  const [activeEval, setActiveEval] = useState<EvaluateJourneyResponse>(
-    STATIC_PREVIEW_SAMPLE.evaluation
-  );
-  const [activeDelayMin, setActiveDelayMin] = useState<number>(
-    STATIC_PREVIEW_SAMPLE.journey.leg1.estimatedDelayMin
-  );
-  const [backendTripId, setBackendTripId] = useState<string | null>(null);
-  const [alerts, setAlerts] = useState<readonly AlertEventRecord[]>([]);
-  const [newAlertIds, setNewAlertIds] = useState<ReadonlySet<string>>(() => new Set());
-  const seenAlertIdsRef = useRef<Set<string>>(new Set());
-  const [lastDeduplicated, setLastDeduplicated] = useState<boolean>(false);
-  const [recoveryNotice, setRecoveryNotice] = useState<boolean>(false);
+  const {
+    activeTab,
+    activeTrip,
+    activeTripId,
+    alerts,
+    backendOnline,
+    creatingTrip,
+    delayInput,
+    feedAgeInput,
+    hydrationStatus,
+    lastDeduplicated,
+    lastError,
+    lastMonitorResult,
+    monitorBusy,
+    monitorError,
+    monitorFeedback,
+    newAlertIds,
+    offlineMode,
+    recoveryNotice,
+    scenarios,
+    selectedPresetId,
+    simBusy,
+    simError,
+    simFeedback,
+    staleRecoveryNotice,
+    trips
+  } = session;
 
-  // Simulator controls
-  const [selectedPresetId, setSelectedPresetId] = useState<string>("at-risk-stale");
-  const [delayInput, setDelayInput] = useState<string>("3");
-  const [feedAgeInput, setFeedAgeInput] = useState<string>("24");
-  const [simBusy, setSimBusy] = useState<boolean>(false);
-  const [simFeedback, setSimFeedback] = useState<ButtonFeedback>("idle");
-  const [simError, setSimError] = useState<string | null>(null);
-
-  // Custom journey modal state
+  // Modal visibility state (form state & validation live inside JourneyCreatorModal)
   const [customModalOpen, setCustomModalOpen] = useState<boolean>(false);
-  const [modalOrigin, setModalOrigin] = useState<string>(
-    STATIC_PREVIEW_SAMPLE.journey.leg1.origin
-  );
-  const [modalHub, setModalHub] = useState<string>(
-    STATIC_PREVIEW_SAMPLE.journey.leg1.destination
-  );
-  const [modalDest, setModalDest] = useState<string>(
-    STATIC_PREVIEW_SAMPLE.journey.leg2.destination
-  );
-  const [modalBuffer, setModalBuffer] = useState<string>("4");
-  const [modalPlatform, setModalPlatform] = useState<string>("different");
-  const [modalBusy, setModalBusy] = useState<boolean>(false);
-  const [modalError, setModalError] = useState<string | null>(null);
-  const [timetableScenarios, setTimetableScenarios] = useState<readonly ScenarioPreset[]>([]);
 
   const { margins, nextFeasibleService, dataSource } = activeEval;
 
@@ -112,161 +89,20 @@ export function ConnectionPreview({
   const animDataAge = useAnimatedNumber(margins.dataAgeMin);
   const animUncertainty = useAnimatedNumber(margins.uncertaintyMin);
 
-  const ensureTripCreated = useCallback(
-    async (journeyToCreate: JourneyInput): Promise<string> => {
-      if (backendTripId) {
-        return backendTripId;
-      }
-      const created = await createBackendTrip({
-        journey: journeyToCreate,
-        alertEmail: "traveller@fogmode.demo",
-        now: "2026-12-17T06:25:00+05:30",
-        lastUpdateAt: "2026-12-17T06:01:00+05:30"
-      });
-      setBackendTripId(created.trip.tripId);
-      setAlerts(created.alerts);
-      created.alerts.forEach((a) => seenAlertIdsRef.current.add(a.alertId));
-      return created.trip.tripId;
-    },
-    [backendTripId]
-  );
-
-  const handleRunSimulation = async (overrideDelay?: number, overrideAge?: number) => {
-    const parsedDelay = overrideDelay ?? Number(delayInput);
-    const parsedAge = overrideAge ?? Number(feedAgeInput);
-
-    if (!Number.isFinite(parsedDelay) || parsedDelay < 0) {
-      setSimError("Simulated delay must be a non-negative number of minutes.");
-      setSimFeedback("error");
-      return;
-    }
-    if (!Number.isFinite(parsedAge) || parsedAge < 0) {
-      setSimError("Telemetry age must be zero or positive minutes.");
-      setSimFeedback("error");
-      return;
-    }
-
-    setSimBusy(true);
-    setSimError(null);
-    setSimFeedback("idle");
-
-    try {
-      const tripId = await ensureTripCreated(activeJourney);
-      const previousState = activeEval.state;
-      const result = await simulateBackendTrip(tripId, {
-        delayMin: parsedDelay,
-        feedAgeMin: parsedAge,
-        now: "2026-12-17T06:25:00+05:30"
-      });
-
-      // Only update UI & trigger animations after backend HTTP response confirms success
-      setActiveEval(result.trip.assessment);
-      setActiveDelayMin(result.trip.currentDelayMin);
-      setLastDeduplicated(Boolean(result.deduplicated || result.alertEmitted === null));
-      setRecoveryNotice(
-        previousState !== "SAFE" && result.trip.assessment.state === "SAFE"
-      );
-
-      if (result.alertEmitted && !seenAlertIdsRef.current.has(result.alertEmitted.alertId)) {
-        seenAlertIdsRef.current.add(result.alertEmitted.alertId);
-        const addedId = result.alertEmitted.alertId;
-        setNewAlertIds((prev) => new Set(prev).add(addedId));
-        setAlerts((prev) => [result.alertEmitted!, ...prev]);
-      }
-
-      setSimFeedback("success");
-      window.setTimeout(() => setSimFeedback("idle"), 1100);
-    } catch (error) {
-      setSimError(
-        error instanceof Error
-          ? error.message
-          : "Simulation failed because backend returned an error."
-      );
-      setSimFeedback("error");
-    } finally {
-      setSimBusy(false);
-    }
-  };
-
   const handleSelectPreset = (id: string) => {
-    setSelectedPresetId(id);
+    session.setSelectedPresetId(id);
     const found = SIMULATION_PRESETS.find((p) => p.id === id);
     if (!found) {
       return;
     }
-    setDelayInput(String(found.delayMin));
-    setFeedAgeInput(String(found.feedAgeMin));
-    void handleRunSimulation(found.delayMin, found.feedAgeMin);
+    session.setDelayInput(String(found.delayMin));
+    session.setFeedAgeInput(String(found.feedAgeMin));
+    void session.runSimulation(found.delayMin, found.feedAgeMin);
   };
 
-  const handleOpenCustomModal = async () => {
-    setModalError(null);
+  const handleOpenCustomModal = () => {
+    session.clearCreateError();
     setCustomModalOpen(true);
-    if (timetableScenarios.length === 0) {
-      try {
-        const res = await fetchScenarios(1000);
-        setTimetableScenarios(res.scenarios);
-      } catch {
-        // Optional helper preset list; custom form works directly
-      }
-    }
-  };
-
-  const handleCreateCustomTrip = async (event: React.FormEvent) => {
-    event.preventDefault();
-    const bufferNum = Number(modalBuffer);
-    if (!Number.isFinite(bufferNum) || bufferNum < 0) {
-      setModalError("User buffer must be 0 or more minutes.");
-      return;
-    }
-
-    setModalBusy(true);
-    setModalError(null);
-
-    const { platform: _ignored1, ...leg1Base } = activeJourney.leg1;
-    const { platform: _ignored2, ...leg2Base } = activeJourney.leg2;
-    const newJourney: JourneyInput = {
-      userBufferMin: bufferNum,
-      leg1: {
-        ...leg1Base,
-        origin: modalOrigin.trim() || "Bengaluru City",
-        destination: modalHub.trim() || "Mysuru Junction",
-        ...(modalPlatform !== "unknown" ? { platform: "2" } : {})
-      },
-      leg2: {
-        ...leg2Base,
-        origin: modalHub.trim() || "Mysuru Junction",
-        destination: modalDest.trim() || "Mangaluru Central",
-        ...(modalPlatform === "same" ? { platform: "2" } : modalPlatform === "different" ? { platform: "4" } : {})
-      }
-    };
-
-    try {
-      const created = await createBackendTrip({
-        journey: newJourney,
-        alertEmail: "traveller@fogmode.demo",
-        now: "2026-12-17T06:25:00+05:30",
-        lastUpdateAt: "2026-12-17T06:01:00+05:30"
-      });
-      setBackendTripId(created.trip.tripId);
-      setActiveJourney(created.trip.journey);
-      setActiveEval(created.trip.assessment);
-      setActiveDelayMin(created.trip.currentDelayMin);
-      setAlerts(created.alerts);
-      seenAlertIdsRef.current = new Set(created.alerts.map((a) => a.alertId));
-      setNewAlertIds(new Set());
-      setLastDeduplicated(false);
-      setRecoveryNotice(false);
-      setCustomModalOpen(false);
-    } catch (error) {
-      setModalError(
-        error instanceof Error
-          ? error.message
-          : "Unable to create trip against local backend."
-      );
-    } finally {
-      setModalBusy(false);
-    }
   };
 
   return (
@@ -281,8 +117,15 @@ export function ConnectionPreview({
             >
               <span className="fm-sky-pill">{dataSource.mode}</span>
               <span className="fm-sky-pill fm-sky-pill--chai">
-                {STATIC_PREVIEW_SAMPLE.seasonNote}
+                {activeTrip
+                  ? `ACTIVE SESSION · ${activeTrip.tripId.slice(0, 8)}`
+                  : STATIC_PREVIEW_SAMPLE.seasonNote}
               </span>
+              {offlineMode ? (
+                <span className="fm-sky-pill fm-sky-pill--chai">
+                  OFFLINE · READ-ONLY (503)
+                </span>
+              ) : null}
               <span className="fm-sky-pill tabular-nums">
                 AGE {animDataAge} MIN
               </span>
@@ -301,12 +144,18 @@ export function ConnectionPreview({
               </h1>
             </div>
 
-            <p
-              className="fm-hero-eyebrow fm-stagger-hero"
-              style={{ "--fm-stagger": 2 } as CSSProperties}
-            >
-              {dataSource.label}
-            </p>
+              <p
+                className="fm-hero-eyebrow fm-stagger-hero"
+                style={{ "--fm-stagger": 2 } as CSSProperties}
+              >
+                {offlineMode
+                  ? activeTrip
+                    ? `${dataSource.label} · OFFLINE READ-ONLY (PRESERVED LAST EVALUATION)`
+                    : "BACKEND OFFLINE (503) · STATIC ILLUSTRATIVE PREVIEW ONLY"
+                  : activeTrip
+                    ? `${dataSource.label} · RESTORED BACKEND SESSION`
+                    : `${dataSource.label} · STATIC ILLUSTRATIVE PREVIEW (NO ACTIVE TRIP)`}
+              </p>
 
             <p
               className="fm-hero-summary fm-stagger-hero"
@@ -342,7 +191,7 @@ export function ConnectionPreview({
                       {animSlack >= 0 ? `+${animSlack}` : animSlack} min
                     </span>
                     <span className="fm-fact-cell__sub tabular-nums">
-                      Dep {formatLocalClock(activeJourney.leg2.scheduledTime)}
+                      Dep {formatIndianTime(activeJourney.leg2.scheduledTime)}
                     </span>
                   </div>
                   <div className="fm-fact-cell">
@@ -367,7 +216,7 @@ export function ConnectionPreview({
                 href="#transfer-details"
                 onClick={(event) => {
                   event.preventDefault();
-                  setActiveTab("alerts");
+                  session.setActiveTab("alerts");
                   document.getElementById("transfer-details")?.scrollIntoView({
                     behavior: "smooth"
                   });
@@ -378,7 +227,7 @@ export function ConnectionPreview({
               <button
                 type="button"
                 className="fm-text-action"
-                onClick={() => void handleOpenCustomModal()}
+                onClick={handleOpenCustomModal}
               >
                 Customize Route
               </button>
@@ -439,9 +288,14 @@ export function ConnectionPreview({
               >
                 <PixelSnowCap className="fm-card-snowcap" />
                 <div className="fm-snow-card">
-                  <p className="fm-section-kicker">
-                    Next Feasible Service · {nextFeasibleService.service.dataMode}
-                  </p>
+                  <div className="fm-inline-cluster" style={{ justifyContent: "space-between" }}>
+                    <p className="fm-section-kicker">
+                      Next Feasible Service · {nextFeasibleService.service.dataMode}
+                    </p>
+                    {nextFeasibleService.isTentativeDueToStaleData ? (
+                      <Badge tone="AT_RISK" label="TENTATIVE · STALE TELEMETRY" />
+                    ) : null}
+                  </div>
                   <p className="fm-next-figure tabular-nums">
                     {nextFeasibleService.service.serviceId} · +{nextFeasibleService.slackMin} min slack
                   </p>
@@ -451,18 +305,27 @@ export function ConnectionPreview({
                         {nextFeasibleService.service.lineName}
                       </span>
                       <span className="fm-sub-pill__value tabular-nums">
-                        {formatLocalClock(nextFeasibleService.service.scheduledDeparture)} →{" "}
-                        {formatLocalClock(nextFeasibleService.service.scheduledArrival)}
+                        {formatIndianTime(nextFeasibleService.service.scheduledDeparture)} →{" "}
+                        {formatIndianTime(nextFeasibleService.service.scheduledArrival)}
                       </span>
                     </div>
                     <div className="fm-sub-pill">
-                      <span className="fm-sub-pill__label">Destination</span>
+                      <span className="fm-sub-pill__label">Destination · Transfer</span>
                       <span className="fm-sub-pill__value">
                         {nextFeasibleService.service.destination} (Plat{" "}
-                        {nextFeasibleService.service.platform ?? "TBD"})
+                        {nextFeasibleService.service.platform ?? "TBD"}) ·{" "}
+                        {nextFeasibleService.transferNeededMin}m req
                       </span>
                     </div>
                   </div>
+                  <p className="fm-verdict-copy" style={{ marginTop: "0.5rem" }}>
+                    {nextFeasibleService.reason}
+                  </p>
+                  {nextFeasibleService.isTentativeDueToStaleData ? (
+                    <p className="fm-fallback-warning">
+                      Tentative fallback due to stale telemetry: uncertainty exceeds nominal slack — do not treat as guaranteed.
+                    </p>
+                  ) : null}
                 </div>
               </div>
             ) : (
@@ -475,10 +338,12 @@ export function ConnectionPreview({
                   <p className="fm-section-kicker">
                     Next Feasible Service · {dataSource.mode}
                   </p>
-                  <p className="fm-next-figure">No later timetable fixture</p>
+                  <p className="fm-next-figure">No feasible backup service</p>
                   <p className="fm-verdict-copy">
-                    The Milestone 3 timetable fixture has no verified onward service matching
-                    this corridor; Fog Mode never invents fallback trains.
+                    No later service in the DEMO_SIMULATED timetable fixture departs after
+                    predicted arrival plus required transfer time for{" "}
+                    {activeJourney.leg2.origin} → {activeJourney.leg2.destination}; Fog Mode
+                    never invents fallback trains.
                   </p>
                 </div>
               </div>
@@ -503,7 +368,7 @@ export function ConnectionPreview({
               type="button"
               className="fm-subnav-tab"
               aria-pressed={activeTab === "transfer"}
-              onClick={() => setActiveTab("transfer")}
+              onClick={() => session.setActiveTab("transfer")}
             >
               Transfer &amp; Explainability
             </button>
@@ -511,7 +376,7 @@ export function ConnectionPreview({
               type="button"
               className="fm-subnav-tab"
               aria-pressed={activeTab === "alerts"}
-              onClick={() => setActiveTab("alerts")}
+              onClick={() => session.setActiveTab("alerts")}
             >
               Alert Deduplication &amp; Simulator
             </button>
@@ -526,6 +391,64 @@ export function ConnectionPreview({
         </div>
 
         <div className="fm-container fm-editorial-content">
+          {hydrationStatus === "loading" ? (
+            <div style={{ marginBottom: "1rem" }}>
+              <LoadingState label="Restoring active trip session from local backend..." />
+            </div>
+          ) : staleRecoveryNotice ? (
+            <div style={{ marginBottom: "1rem" }}>
+              <ErrorState
+                title="Saved trip session cleared (404 TRIP_NOT_FOUND)"
+                message={staleRecoveryNotice.message}
+                retryLabel={creatingTrip ? "Starting new trip…" : "Start New Tracked Trip"}
+                retrying={creatingTrip}
+                onRetry={() => void session.createDemoTrip()}
+              />
+            </div>
+          ) : lastError && lastError.statusCode === 503 ? (
+            <div style={{ marginBottom: "1rem" }}>
+              <ErrorState
+                title="Backend unreachable · Read-only mode (503)"
+                message={
+                  activeTrip
+                    ? `${lastError.message} Preserving the last known evaluation for trip ${activeTrip.tripId.slice(0, 8)}.`
+                    : `${lastError.message} Displaying illustrative static fixtures only — live tracking requires the local backend.`
+                }
+                retryLabel="Reconnect Backend"
+                retrying={false}
+                onRetry={() => void session.retryLastAction()}
+              />
+            </div>
+          ) : lastError && lastError.statusCode === 504 ? (
+            <div style={{ marginBottom: "1rem" }}>
+              <ErrorState
+                title="Backend request timed out (504)"
+                message={lastError.message}
+                retryLabel={lastError.actionLabel}
+                retrying={simBusy || monitorBusy}
+                onRetry={() => void session.retryLastAction()}
+              />
+            </div>
+          ) : !activeTrip && backendOnline ? (
+            <div style={{ marginBottom: "1rem" }}>
+              {trips.length === 0 ? (
+                <EmptyState
+                  title="No active tracked trips on backend"
+                  description="No trips are currently stored in the local backend. The hero above displays static illustrative DEMO_SIMULATED data until you start a tracked trip."
+                  actionLabel={creatingTrip ? "Starting tracked trip…" : "Start Demo Tracked Trip"}
+                  onAction={() => void session.createDemoTrip()}
+                />
+              ) : (
+                <EmptyState
+                  title={`${trips.length} tracked ${trips.length === 1 ? "trip" : "trips"} available on backend`}
+                  description="Select an existing backend trip to restore its evaluation and alert history, or start a new demo connection."
+                  actionLabel={`Restore Trip (${trips[0]!.tripId.slice(0, 8)})`}
+                  onAction={() => void session.selectTrip(trips[0]!.tripId)}
+                />
+              )}
+            </div>
+          ) : null}
+
           {activeTab === "transfer" ? (
             <RevealOnScroll key="tab-transfer" className="fm-tab-panel">
               <div className="fm-dispatch-frame" data-state={activeEval.state}>
@@ -552,7 +475,7 @@ export function ConnectionPreview({
                       Your <strong>{activeJourney.leg1.lineName}</strong> ({activeJourney.leg1.serviceId}) from{" "}
                       <strong>{activeJourney.leg1.origin}</strong> arrives at{" "}
                       <strong>{activeJourney.leg1.destination}</strong> at{" "}
-                      <span className="tabular-nums">{formatLocalClock(margins.predictedArrival1)}</span>{" "}
+                      <span className="tabular-nums">{formatIndianTime(margins.predictedArrival1)}</span>{" "}
                       with a <span className="tabular-nums">+{animDelay} min</span>{" "}
                       simulated delay. Switching to{" "}
                       <strong>{activeJourney.leg2.lineName}</strong> ({activeJourney.leg2.serviceId}) for{" "}
@@ -569,8 +492,8 @@ export function ConnectionPreview({
                           {activeJourney.leg1.origin} → {activeJourney.leg1.destination}
                         </span>
                         <span className="fm-leg-row__meta tabular-nums">
-                          {activeJourney.leg1.lineName} · Sched {formatLocalClock(activeJourney.leg1.scheduledTime)} · Pred{" "}
-                          {formatLocalClock(margins.predictedArrival1)} · Plat {activeJourney.leg1.platform ?? "TBD"}
+                          {activeJourney.leg1.lineName} · Sched {formatIndianTime(activeJourney.leg1.scheduledTime)} · Pred{" "}
+                          {formatIndianTime(margins.predictedArrival1)} · Plat {activeJourney.leg1.platform ?? "TBD"}
                         </span>
                       </RevealOnScroll>
                       <RevealOnScroll staggerIndex={1} className="fm-leg-row">
@@ -587,14 +510,14 @@ export function ConnectionPreview({
                           {activeJourney.leg2.origin} → {activeJourney.leg2.destination}
                         </span>
                         <span className="fm-leg-row__meta tabular-nums">
-                          {activeJourney.leg2.lineName} · Dep {formatLocalClock(activeJourney.leg2.scheduledTime)} ·{" "}
+                          {activeJourney.leg2.lineName} · Dep {formatIndianTime(activeJourney.leg2.scheduledTime)} ·{" "}
                           Plat {activeJourney.leg2.platform ?? "TBD"}
                         </span>
                       </RevealOnScroll>
                     </div>
 
                     <div className="fm-inline-cluster">
-                      <Button variant="primary" size="sm" onClick={() => setActiveTab("alerts")}>
+                      <Button variant="primary" size="sm" onClick={() => session.setActiveTab("alerts")}>
                         Run Delay &amp; Telemetry Simulator →
                       </Button>
                       <Button variant="secondary" size="sm" onClick={onOpenSpecimen}>
@@ -628,10 +551,16 @@ export function ConnectionPreview({
               <div className="fm-dispatch-frame" data-state={activeEval.state}>
                 <div className="fm-dispatch-frame__bar">
                   <span>
-                    ALERT ENGINE &amp; BACKEND SIMULATOR · {backendTripId ? `TRIP ${backendTripId.slice(0, 8)}` : "READY TO CREATE"}
+                    ALERT ENGINE &amp; BACKEND SIMULATOR ·{" "}
+                    {activeTripId ? `TRIP ${activeTripId.slice(0, 8)}` : "NO ACTIVE TRIP"}
                   </span>
                   <span>
-                    {backendOnline ? "BACKEND CONNECTED (/api)" : "REQUIRES LOCAL BACKEND :3001"} · {dataSource.mode}
+                    {offlineMode
+                      ? "OFFLINE · READ-ONLY (503)"
+                      : backendOnline
+                        ? "BACKEND CONNECTED (/api)"
+                        : "REQUIRES LOCAL BACKEND :3001"}{" "}
+                    · {dataSource.mode}
                   </span>
                 </div>
 
@@ -660,14 +589,14 @@ export function ConnectionPreview({
                         type="number"
                         min={0}
                         value={delayInput}
-                        onChange={(e) => setDelayInput(e.target.value)}
+                        onChange={(e) => session.setDelayInput(e.target.value)}
                       />
                       <Input
                         label="Telemetry Age (minutes)"
                         type="number"
                         min={0}
                         value={feedAgeInput}
-                        onChange={(e) => setFeedAgeInput(e.target.value)}
+                        onChange={(e) => session.setFeedAgeInput(e.target.value)}
                       />
                     </div>
 
@@ -677,7 +606,17 @@ export function ConnectionPreview({
                         message={simError}
                         retryLabel="Retry simulation"
                         retrying={simBusy}
-                        onRetry={() => void handleRunSimulation()}
+                        onRetry={() => void session.runSimulation()}
+                      />
+                    ) : null}
+
+                    {monitorError ? (
+                      <ErrorState
+                        title="Monitor sweep failed"
+                        message={monitorError}
+                        retryLabel="Retry monitor"
+                        retrying={monitorBusy}
+                        onRetry={() => void session.runMonitor()}
                       />
                     ) : null}
 
@@ -686,14 +625,23 @@ export function ConnectionPreview({
                         variant="primary"
                         loading={simBusy}
                         feedback={simFeedback}
-                        onClick={() => void handleRunSimulation()}
+                        onClick={() => void session.runSimulation()}
                       >
                         {simBusy ? "Evaluating with backend…" : "Run Backend Simulation"}
                       </Button>
                       <Button
                         variant="secondary"
                         size="sm"
-                        onClick={() => void handleOpenCustomModal()}
+                        loading={monitorBusy}
+                        feedback={monitorFeedback}
+                        onClick={() => void session.runMonitor()}
+                      >
+                        {monitorBusy ? "Running monitor…" : "Run Monitor Sweep"}
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={handleOpenCustomModal}
                       >
                         Customize Journey
                       </Button>
@@ -701,6 +649,15 @@ export function ConnectionPreview({
                         <Badge tone="NEUTRAL" label="DUPLICATE ALERT SUPPRESSED" />
                       ) : null}
                     </div>
+
+                    {lastMonitorResult ? (
+                      <p className="fm-field__hint tabular-nums">
+                        Monitor evaluated {lastMonitorResult.evaluatedCount} trip(s) ·{" "}
+                        {lastMonitorResult.transitionsDetected} transition(s) ·{" "}
+                        {lastMonitorResult.alertsRecorded} alert(s) recorded (
+                        {lastMonitorResult.duplicatesSuppressed} duplicate(s) suppressed)
+                      </p>
+                    ) : null}
                   </div>
 
                   <div>
@@ -732,14 +689,22 @@ export function ConnectionPreview({
                             >
                               <div className="fm-inline-cluster" style={{ justifyContent: "space-between" }}>
                                 <strong>{alert.transitionType}</strong>
-                                <Badge tone={alert.currentState} />
+                                <div className="fm-inline-cluster">
+                                  <span className="fm-field__hint tabular-nums">
+                                    {formatIndianDateTime(alert.createdAt)}
+                                  </span>
+                                  <Badge tone={alert.currentState} />
+                                </div>
                               </div>
                               <p className="fm-editorial-copy" style={{ marginTop: "0.35rem" }}>
                                 {alert.summary}
                               </p>
                               <p className="fm-field__hint tabular-nums" style={{ marginTop: "0.25rem" }}>
                                 {alert.previousState} → {alert.currentState} ·{" "}
-                                {alert.notificationStatus} · {alert.idempotencyKey}
+                                {alert.notificationStatus}: {alert.notificationDetail}
+                              </p>
+                              <p className="fm-field__hint tabular-nums" style={{ marginTop: "0.15rem" }}>
+                                Key: {alert.idempotencyKey}
                               </p>
                             </li>
                           );
@@ -769,86 +734,66 @@ export function ConnectionPreview({
           </div>
           {nextFeasibleService ? (
             <div className="fm-fallback-summary">
-              <p className="fm-section-kicker">
-                Recommended Fallback · {nextFeasibleService.service.dataMode}
-              </p>
+              <div className="fm-inline-cluster" style={{ justifyContent: "space-between" }}>
+                <p className="fm-section-kicker">
+                  Recommended Fallback · {nextFeasibleService.service.dataMode}
+                </p>
+                {nextFeasibleService.isTentativeDueToStaleData ? (
+                  <Badge tone="AT_RISK" label="TENTATIVE · STALE TELEMETRY" />
+                ) : null}
+              </div>
               <p className="fm-leg-route">
                 {nextFeasibleService.service.serviceId} · {nextFeasibleService.service.lineName}
               </p>
               <p className="fm-editorial-copy" style={{ marginTop: "0.375rem" }}>
                 {nextFeasibleService.service.origin} → {nextFeasibleService.service.destination} ·{" "}
                 <span className="tabular-nums">
-                  {formatLocalClock(nextFeasibleService.service.scheduledDeparture)}
+                  {formatIndianTime(nextFeasibleService.service.scheduledDeparture)} →{" "}
+                  {formatIndianTime(nextFeasibleService.service.scheduledArrival)}
                 </span>{" "}
                 (Platform {nextFeasibleService.service.platform ?? "TBD"}) ·{" "}
                 <strong className="tabular-nums">+{nextFeasibleService.slackMin} min slack</strong>
               </p>
+              <p className="fm-field__hint" style={{ marginTop: "0.35rem" }}>
+                {nextFeasibleService.reason}
+              </p>
+              {nextFeasibleService.isTentativeDueToStaleData ? (
+                <p className="fm-fallback-warning">
+                  Tentative fallback due to stale telemetry: uncertainty exceeds nominal slack — verify live station boards before relying on this backup.
+                </p>
+              ) : null}
             </div>
-          ) : null}
+          ) : (
+            <div className="fm-fallback-summary">
+              <p className="fm-section-kicker">
+                Recommended Fallback · {dataSource.mode}
+              </p>
+              <p className="fm-leg-route">No feasible backup service available</p>
+              <p className="fm-editorial-copy" style={{ marginTop: "0.375rem" }}>
+                No later train in the DEMO_SIMULATED timetable fixture departs after predicted
+                arrival plus required transfer time for {activeJourney.leg2.origin} →{" "}
+                {activeJourney.leg2.destination}.
+              </p>
+            </div>
+          )}
         </div>
       </RevealOnScroll>
 
-      {/* Accessible Modal for customizing a tracked two-leg journey */}
-      <Modal
+      <JourneyCreatorModal
         open={customModalOpen}
-        title="Customize Two-Train Connection"
-        subtitle="POST /trips · DEMO_SIMULATED"
+        activeJourney={activeJourney}
+        {...(activeTrip?.alertEmail !== undefined
+          ? { activeAlertEmail: activeTrip.alertEmail }
+          : {})}
+        scenarios={scenarios}
+        creating={creatingTrip}
+        serverError={session.createError}
         onClose={() => setCustomModalOpen(false)}
-      >
-        <form onSubmit={(e) => void handleCreateCustomTrip(e)} className="fm-stack fm-stack--compact">
-          <Input
-            label="Leg 1 Origin Station"
-            value={modalOrigin}
-            onChange={(e) => setModalOrigin(e.target.value)}
-            required
-          />
-          <Input
-            label="Transfer Station"
-            value={modalHub}
-            onChange={(e) => setModalHub(e.target.value)}
-            required
-          />
-          <Input
-            label="Final Destination"
-            value={modalDest}
-            onChange={(e) => setModalDest(e.target.value)}
-            required
-          />
-          <div className="fm-sim-grid">
-            <Input
-              label="Personal Buffer (min)"
-              type="number"
-              min={0}
-              value={modalBuffer}
-              onChange={(e) => setModalBuffer(e.target.value)}
-            />
-            <Select
-              label="Platform Relationship"
-              value={modalPlatform}
-              onChange={(e) => setModalPlatform(e.target.value)}
-              options={[
-                { value: "same", label: "Same platform (+3m)" },
-                { value: "different", label: "Different platforms (+8m)" },
-                { value: "unknown", label: "Unknown (+10m)" }
-              ]}
-            />
-          </div>
-          {modalError ? (
-            <ErrorState
-              title="Trip creation failed"
-              message={modalError}
-            />
-          ) : null}
-          <div className="fm-inline-cluster" style={{ justifyContent: "flex-end" }}>
-            <Button variant="secondary" size="sm" onClick={() => setCustomModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" size="sm" loading={modalBusy}>
-              {modalBusy ? "Creating trip…" : "Create Tracked Trip"}
-            </Button>
-          </div>
-        </form>
-      </Modal>
+        onSubmitPayload={async (payload) => {
+          const created = await session.createTrackedTrip(payload);
+          return created !== null;
+        }}
+      />
     </div>
   );
 }

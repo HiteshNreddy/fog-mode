@@ -15,6 +15,7 @@ import {
 } from "./components";
 import { ConnectionPreview } from "./components/ConnectionPreview";
 import { DesignSpecimen } from "./components/DesignSpecimen";
+import { createTripSessionStore, useTripSession } from "./hooks/useTripSession";
 import { runViewTransition } from "./lib/motion";
 
 const ACTIVE_DATA_MODE: DataMode = "DEMO_SIMULATED";
@@ -49,7 +50,12 @@ export function App(): React.JSX.Element {
   const [heroStage, setHeroStage] = useState<"waiting" | "ready">(() =>
     typeof window === "undefined" ? "ready" : "waiting"
   );
-  const [backendOnline, setBackendOnline] = useState<boolean>(false);
+  const [sessionStore] = useState(() => createTripSessionStore());
+  const tripSession = useTripSession(sessionStore);
+
+  useEffect(() => {
+    void sessionStore.bootstrap();
+  }, [sessionStore]);
 
   const navigateTo = useCallback(
     (nextId: string, pushHistory = true) => {
@@ -92,10 +98,15 @@ export function App(): React.JSX.Element {
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
-  const handleLoaderComplete = useCallback((result: WinterLoaderResult) => {
-    setBackendOnline(result.backendOnline);
-    setHeroStage("ready");
-  }, []);
+  const handleLoaderComplete = useCallback(
+    (result: WinterLoaderResult) => {
+      setHeroStage("ready");
+      if (result.backendOnline && sessionStore.getSnapshot().offlineMode) {
+        void sessionStore.bootstrap();
+      }
+    },
+    [sessionStore]
+  );
 
   return (
     <>
@@ -128,7 +139,7 @@ export function App(): React.JSX.Element {
               >
                 <ConnectionPreview
                   heroStage={heroStage}
-                  backendOnline={backendOnline}
+                  session={tripSession}
                   onOpenSpecimen={() => navigateTo("specimen", true)}
                   onOpenMethodology={() => navigateTo("methodology", true)}
                 />
