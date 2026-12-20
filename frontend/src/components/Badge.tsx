@@ -1,4 +1,5 @@
 import type { RiskState } from "@fog-mode/shared";
+import { useI18n } from "../i18n";
 import { cn } from "../lib/cn";
 
 export type BadgeTone = RiskState | "NEUTRAL";
@@ -9,13 +10,6 @@ export interface BadgeProps {
   readonly className?: string;
 }
 
-const DEFAULT_LABELS: Readonly<Record<BadgeTone, string>> = {
-  SAFE: "SAFE",
-  AT_RISK: "AT_RISK",
-  MISSED: "MISSED",
-  NEUTRAL: "DEMO_SIMULATED"
-};
-
 const TONE_CLASSES: Readonly<Record<BadgeTone, string>> = {
   SAFE: "fm-badge--safe",
   AT_RISK: "fm-badge--at-risk",
@@ -24,7 +18,8 @@ const TONE_CLASSES: Readonly<Record<BadgeTone, string>> = {
 };
 
 export function Badge({ tone, label, className }: BadgeProps): React.JSX.Element {
-  const displayLabel = label ?? DEFAULT_LABELS[tone];
+  const { t } = useI18n();
+  const displayLabel = label ?? t(`risk.state.${tone}` as const);
 
   return (
     <span

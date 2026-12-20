@@ -89,10 +89,11 @@ export class DynamoDbAlertRepository implements AlertRepository {
           Key: { idempotencyKey },
           ConditionExpression: "attribute_exists(idempotencyKey)",
           UpdateExpression:
-            "SET notificationStatus = :status, notificationDetail = :detail",
+            "SET notificationStatus = :status, notificationDetail = :detail, dispatched = :dispatched",
           ExpressionAttributeValues: {
             ":status": notificationStatus,
-            ":detail": notificationDetail
+            ":detail": notificationDetail,
+            ":dispatched": true
           },
           ReturnValues: "ALL_NEW"
         })

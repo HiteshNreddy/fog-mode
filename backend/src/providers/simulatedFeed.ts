@@ -1,4 +1,5 @@
 import type { SimulatedDataSourceMetadata } from "@fog-mode/shared";
+import { estimateLegMetrics } from "../core/distanceModel.js";
 import {
   minutesBetween,
   parseTimezoneAwareTimestamp,
@@ -16,6 +17,7 @@ export interface TripSimulationOverride {
   readonly delayMin: number;
   readonly lastUpdateAt: string;
   readonly leg2DelayMin?: number;
+  readonly recordedAt?: string;
 }
 
 const DEFAULT_FALLBACK_DELAYS_MIN: readonly number[] = [2, 6, 11, 18, 4];
@@ -70,15 +72,26 @@ export class SimulatedFeedProvider implements FeedProvider {
     const dataAgeMin = Math.max(0, minutesBetween(nowMs, lastUpdateMs));
     const isStale = dataAgeMin >= STALE_DATA_THRESHOLD_MINUTES;
 
+    const legMetrics =
+      query.leg1Origin && query.leg1Destination
+        ? estimateLegMetrics(query.leg1Origin, query.leg1Destination, { fogAffected: true })
+        : null;
+
     const leg1DelayMin =
       tripOverride?.delayMin ??
       (query.preferPersistedState ? query.fallbackDelayMin : undefined) ??
       preset?.journey.leg1.estimatedDelayMin ??
       query.fallbackDelayMin ??
-      computeDeterministicServiceDelay(query.leg1ServiceId);
+      (legMetrics
+        ? Math.max(2, Math.round(legMetrics.fogDelayEstimateMin * 0.25))
+        : computeDeterministicServiceDelay(query.leg1ServiceId));
 
     const leg2DelayMin =
       tripOverride?.leg2DelayMin ?? preset?.journey.leg2.estimatedDelayMin ?? 0;
+
+    const sourceLabel = legMetrics
+      ? `Simulated Rail Telemetry (${legMetrics.railDistanceKm} km est., ${legMetrics.assumedSpeedKmph} km/h fog)`
+      : "Simulated Rail Telemetry (Demo Fixture)";
 
     return {
       leg1DelayMin,
@@ -86,7 +99,7 @@ export class SimulatedFeedProvider implements FeedProvider {
       lastUpdateAt: new Date(lastUpdateMs).toISOString(),
       dataSource: {
         mode: "DEMO_SIMULATED",
-        label: "Simulated Rail Telemetry (Demo Fixture)",
+        label: sourceLabel,
         lastUpdateAt: new Date(lastUpdateMs).toISOString(),
         fetchedAt: nowIso,
         dataAgeMin,

@@ -4,6 +4,7 @@ import type {
   PlatformRelation,
   ScenarioPreset
 } from "@fog-mode/shared";
+import { t } from "../i18n";
 
 const ISO_TZ_REGEX =
   /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(Z|([+-])(\d{2}):(\d{2}))$/;
@@ -164,62 +165,59 @@ export function validateJourneyForm(values: JourneyFormValues): JourneyFormError
   const errors: JourneyFormErrors = {};
 
   if (values.leg1Origin.trim().length === 0) {
-    errors.leg1Origin = "Leg 1 origin station is required.";
+    errors.leg1Origin = t("validation.leg1OriginRequired");
   }
   if (values.leg1Destination.trim().length === 0) {
-    errors.leg1Destination = "Leg 1 transfer station is required.";
+    errors.leg1Destination = t("validation.leg1DestinationRequired");
   }
   if (values.leg1ServiceId.trim().length === 0) {
-    errors.leg1ServiceId = "Leg 1 service ID is required.";
+    errors.leg1ServiceId = t("validation.leg1ServiceIdRequired");
   }
   if (values.leg1LineName.trim().length === 0) {
-    errors.leg1LineName = "Leg 1 train or line name is required.";
+    errors.leg1LineName = t("validation.leg1LineNameRequired");
   }
 
   if (values.leg2Origin.trim().length === 0) {
-    errors.leg2Origin = "Leg 2 transfer station is required.";
+    errors.leg2Origin = t("validation.leg2OriginRequired");
   } else if (
     values.leg1Destination.trim().length > 0 &&
     values.leg1Destination.trim().toLowerCase() !== values.leg2Origin.trim().toLowerCase()
   ) {
-    errors.leg2Origin = "Leg 2 transfer station must match Leg 1 arrival station.";
+    errors.leg2Origin = t("validation.leg2OriginMismatch");
   }
 
   if (values.leg2Destination.trim().length === 0) {
-    errors.leg2Destination = "Destination station is required.";
+    errors.leg2Destination = t("validation.leg2DestinationRequired");
   }
   if (values.leg2ServiceId.trim().length === 0) {
-    errors.leg2ServiceId = "Leg 2 service ID is required.";
+    errors.leg2ServiceId = t("validation.leg2ServiceIdRequired");
   }
   if (values.leg2LineName.trim().length === 0) {
-    errors.leg2LineName = "Leg 2 train or line name is required.";
+    errors.leg2LineName = t("validation.leg2LineNameRequired");
   }
 
   const arrival1Ms = parseTimezoneIsoMs(values.leg1ScheduledTime);
   if (arrival1Ms === null) {
-    errors.leg1ScheduledTime =
-      "Use a valid timezone-aware ISO-8601 timestamp (e.g. 2026-12-17T06:30:00+05:30 or Z).";
+    errors.leg1ScheduledTime = t("validation.leg1TimeInvalid");
   }
 
   const departure2Ms = parseTimezoneIsoMs(values.leg2ScheduledTime);
   if (departure2Ms === null) {
-    errors.leg2ScheduledTime =
-      "Use a valid timezone-aware ISO-8601 timestamp (e.g. 2026-12-17T06:51:00+05:30 or Z).";
+    errors.leg2ScheduledTime = t("validation.leg2TimeInvalid");
   } else if (arrival1Ms !== null && departure2Ms <= arrival1Ms) {
-    errors.leg2ScheduledTime =
-      "Leg 2 scheduled departure must be strictly after Leg 1 arrival.";
+    errors.leg2ScheduledTime = t("validation.leg2TimeOrder");
   }
 
   const delayTrimmed = values.leg1EstimatedDelayMin.trim();
   const delayNum = Number(delayTrimmed);
   if (delayTrimmed.length === 0 || !Number.isFinite(delayNum) || delayNum < 0) {
-    errors.leg1EstimatedDelayMin = "Estimated delay must be 0 or more minutes.";
+    errors.leg1EstimatedDelayMin = t("validation.delayInvalid");
   }
 
   const bufferTrimmed = values.userBufferMin.trim();
   const bufferNum = Number(bufferTrimmed);
   if (bufferTrimmed.length === 0 || !Number.isFinite(bufferNum) || bufferNum < 0) {
-    errors.userBufferMin = "Transfer buffer must be 0 or more minutes.";
+    errors.userBufferMin = t("validation.bufferInvalid");
   }
 
   if (
@@ -227,35 +225,30 @@ export function validateJourneyForm(values: JourneyFormValues): JourneyFormError
     values.platformRelation !== "different" &&
     values.platformRelation !== "unknown"
   ) {
-    errors.platformRelation = "Select same, different, or unknown platform relationship.";
+    errors.platformRelation = t("validation.platformRelationInvalid");
   } else {
     const p1 = values.leg1Platform.trim();
     const p2 = values.leg2Platform.trim();
     if (values.platformRelation === "same") {
       if (!p1 || !p2) {
-        errors.platformRelation =
-          "Enter matching Leg 1 and Leg 2 platforms for same-platform transfers.";
+        errors.platformRelation = t("validation.platformSameRequired");
       } else if (p1.toLowerCase() !== p2.toLowerCase()) {
-        errors.platformRelation =
-          "Leg 1 and Leg 2 platforms must match when Same Platform is selected.";
+        errors.platformRelation = t("validation.platformSameMismatch");
       }
     } else if (values.platformRelation === "different") {
       if (!p1 || !p2) {
-        errors.platformRelation =
-          "Enter both Leg 1 and Leg 2 platforms for different-platform transfers.";
+        errors.platformRelation = t("validation.platformDiffRequired");
       } else if (p1.toLowerCase() === p2.toLowerCase()) {
-        errors.platformRelation =
-          "Leg 1 and Leg 2 platforms must differ when Different Platforms is selected.";
+        errors.platformRelation = t("validation.platformDiffMismatch");
       }
     } else if (p1.length > 0 && p2.length > 0) {
-      errors.platformRelation =
-        "Clear at least one platform when Unknown Platform is selected.";
+      errors.platformRelation = t("validation.platformUnknownClear");
     }
   }
 
   const emailTrimmed = values.alertEmail.trim();
   if (emailTrimmed.length > 0 && !EMAIL_REGEX.test(emailTrimmed)) {
-    errors.alertEmail = "Enter a valid alert email address or leave blank.";
+    errors.alertEmail = t("validation.emailInvalid");
   }
 
   return errors;
@@ -318,6 +311,45 @@ function isUnmodifiedPresetDelay(
   return preset !== undefined && preset.journey.leg1.estimatedDelayMin === delayNum;
 }
 
+function shiftIsoTimestamp(iso: string, offsetMs: number): string {
+  const parsedMs = parseTimezoneIsoMs(iso);
+  if (parsedMs === null) {
+    return iso;
+  }
+  return new Date(parsedMs + offsetMs).toISOString();
+}
+
+/**
+ * Shifts all timestamps in a preset by a constant offset so `scenario.now`
+ * matches `nowIso`, preserving every relative gap (arrival, departure,
+ * lastUpdateAt). Does not mutate the input preset.
+ */
+export function rebaseScenarioToNow(scenario: ScenarioPreset, nowIso: string): ScenarioPreset {
+  const scenarioNowMs = parseTimezoneIsoMs(scenario.now);
+  const targetNowMs = parseTimezoneIsoMs(nowIso);
+  if (scenarioNowMs === null || targetNowMs === null) {
+    return scenario;
+  }
+  const offsetMs = targetNowMs - scenarioNowMs;
+
+  return {
+    ...scenario,
+    now: new Date(targetNowMs).toISOString(),
+    lastUpdateAt: shiftIsoTimestamp(scenario.lastUpdateAt, offsetMs),
+    journey: {
+      ...scenario.journey,
+      leg1: {
+        ...scenario.journey.leg1,
+        scheduledTime: shiftIsoTimestamp(scenario.journey.leg1.scheduledTime, offsetMs)
+      },
+      leg2: {
+        ...scenario.journey.leg2,
+        scheduledTime: shiftIsoTimestamp(scenario.journey.leg2.scheduledTime, offsetMs)
+      }
+    }
+  };
+}
+
 export function buildCreateTripPayload(
   values: JourneyFormValues,
   scenarios: readonly ScenarioPreset[],
@@ -331,6 +363,9 @@ export function buildCreateTripPayload(
 
   const matchedPreset = values.selectedPresetId
     ? scenarios.find((s) => s.id === values.selectedPresetId)
+    : undefined;
+  const rebasedPreset = matchedPreset
+    ? rebaseScenarioToNow(matchedPreset, new Date(nowMs).toISOString())
     : undefined;
 
   const arrival1Ms = parseTimezoneIsoMs(values.leg1ScheduledTime);
@@ -346,6 +381,12 @@ export function buildCreateTripPayload(
       ? new Date(arrival1Ms - 29 * MS_PER_MINUTE).toISOString()
       : "2026-12-17T06:01:00+05:30";
 
+  const useRebasedPresetTimes =
+    rebasedPreset !== undefined &&
+    matchedPreset !== undefined &&
+    values.leg1ScheduledTime.trim() === matchedPreset.journey.leg1.scheduledTime &&
+    values.leg2ScheduledTime.trim() === matchedPreset.journey.leg2.scheduledTime;
+
   const journey: JourneyInput = {
     userBufferMin: bufferNum,
     leg1: {
@@ -353,7 +394,9 @@ export function buildCreateTripPayload(
       lineName: values.leg1LineName.trim(),
       origin: values.leg1Origin.trim(),
       destination: values.leg1Destination.trim(),
-      scheduledTime: values.leg1ScheduledTime.trim(),
+      scheduledTime: useRebasedPresetTimes
+        ? rebasedPreset.journey.leg1.scheduledTime
+        : values.leg1ScheduledTime.trim(),
       estimatedDelayMin: delayNum,
       ...(values.platformRelation !== "unknown" && p1 ? { platform: p1 } : {})
     },
@@ -362,7 +405,9 @@ export function buildCreateTripPayload(
       lineName: values.leg2LineName.trim(),
       origin: values.leg2Origin.trim(),
       destination: values.leg2Destination.trim(),
-      scheduledTime: values.leg2ScheduledTime.trim(),
+      scheduledTime: useRebasedPresetTimes
+        ? rebasedPreset.journey.leg2.scheduledTime
+        : values.leg2ScheduledTime.trim(),
       estimatedDelayMin: 0,
       ...(values.platformRelation !== "unknown" && p2 ? { platform: p2 } : {})
     }
@@ -370,16 +415,16 @@ export function buildCreateTripPayload(
 
   return {
     journey,
-    ...(isUnmodifiedPresetDelay(matchedPreset, delayNum) && matchedPreset
+    ...(isUnmodifiedPresetDelay(matchedPreset, delayNum) && rebasedPreset
       ? {
-          scenarioId: matchedPreset.id,
-          now: matchedPreset.now,
-          lastUpdateAt: matchedPreset.lastUpdateAt
+          scenarioId: rebasedPreset.id,
+          now: rebasedPreset.now,
+          lastUpdateAt: rebasedPreset.lastUpdateAt
         }
-      : matchedPreset
+      : rebasedPreset
         ? {
-            now: matchedPreset.now,
-            lastUpdateAt: matchedPreset.lastUpdateAt
+            now: rebasedPreset.now,
+            lastUpdateAt: rebasedPreset.lastUpdateAt
           }
         : {
             now: fallbackNowIso,
@@ -415,4 +460,122 @@ export function formatIndianDateTime(iso: string): string {
   }).format(new Date(ms));
   const timePart = formatIndianTime(iso);
   return `${datePart}, ${timePart}`;
+}
+
+const IST_OFFSET_MS = 330 * MS_PER_MINUTE;
+const DATETIME_LOCAL_REGEX = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/;
+
+/**
+ * Formats a timezone-aware ISO-8601 timestamp as an Asia/Kolkata (IST)
+ * `YYYY-MM-DDTHH:mm` string for `<input type="datetime-local">`.
+ */
+export function isoToIstDateTimeLocal(iso: string): string {
+  const ms = parseTimezoneIsoMs(iso);
+  if (ms === null) {
+    return "";
+  }
+  const istDate = new Date(ms + IST_OFFSET_MS);
+  const year = istDate.getUTCFullYear();
+  const month = String(istDate.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(istDate.getUTCDate()).padStart(2, "0");
+  const hour = String(istDate.getUTCHours()).padStart(2, "0");
+  const minute = String(istDate.getUTCMinutes()).padStart(2, "0");
+  return `${year}-${month}-${day}T${hour}:${minute}`;
+}
+
+/**
+ * Converts a local IST `YYYY-MM-DDTHH:mm` control value into a valid
+ * timezone-aware ISO-8601 string with explicit `+05:30` offset.
+ */
+export function istDateTimeLocalToIso(localValue: string): string {
+  const trimmed = localValue.trim();
+  if (!trimmed) {
+    return "";
+  }
+  const match = DATETIME_LOCAL_REGEX.exec(trimmed);
+  if (!match) {
+    return trimmed;
+  }
+  const [, year, month, day, hour, minute, second] = match;
+  return `${year}-${month}-${day}T${hour}:${minute}:${second ?? "00"}+05:30`;
+}
+
+/**
+ * Adds `minutes` to a valid ISO-8601 timestamp and returns a `+05:30` ISO string.
+ */
+export function addMinutesToIsoIst(iso: string, minutes: number): string {
+  const ms = parseTimezoneIsoMs(iso);
+  if (ms === null) {
+    return "";
+  }
+  const shiftedLocal = isoToIstDateTimeLocal(new Date(ms + minutes * MS_PER_MINUTE).toISOString());
+  return istDateTimeLocalToIso(shiftedLocal);
+}
+
+const TIME_ONLY_REGEX = /^(\d{2}):(\d{2})(?::(\d{2}))?$/;
+
+/**
+ * Returns YYYY-MM-DD in Asia/Kolkata (IST) for a given epoch ms.
+ */
+export function getIstDateKey(nowMs = Date.now()): string {
+  const istDate = new Date(nowMs + IST_OFFSET_MS);
+  const year = istDate.getUTCFullYear();
+  const month = String(istDate.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(istDate.getUTCDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Extracts YYYY-MM-DD in IST from an ISO-8601 timestamp.
+ */
+export function isoToIstDateKey(iso: string): string {
+  const local = isoToIstDateTimeLocal(iso);
+  return local ? local.slice(0, 10) : getIstDateKey();
+}
+
+/**
+ * Extracts HH:mm in IST from an ISO-8601 timestamp for `<input type="time">`.
+ */
+export function isoToIstTimeInput(iso: string): string {
+  const local = isoToIstDateTimeLocal(iso);
+  return local ? local.slice(11, 16) : "";
+}
+
+/**
+ * Combines a YYYY-MM-DD date key and HH:mm time string into a valid `+05:30` ISO-8601 string.
+ */
+export function istDateAndTimeToIso(dateKey: string, timeStr: string): string {
+  const trimmedTime = timeStr.trim();
+  if (!trimmedTime) {
+    return "";
+  }
+  const match = TIME_ONLY_REGEX.exec(trimmedTime);
+  if (!match) {
+    return trimmedTime;
+  }
+  const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(dateKey) ? dateKey : getIstDateKey();
+  return `${safeDate}T${match[1]}:${match[2]}:${match[3] ?? "00"}+05:30`;
+}
+
+/**
+ * Returns "Today", "Tomorrow", or a short IST date label for a YYYY-MM-DD key.
+ */
+export function getIstDateChipLabel(dateKey: string, nowMs = Date.now()): string {
+  const todayKey = getIstDateKey(nowMs);
+  if (dateKey === todayKey) {
+    return "Today";
+  }
+  const tomorrowKey = getIstDateKey(nowMs + 24 * 60 * MS_PER_MINUTE);
+  if (dateKey === tomorrowKey) {
+    return "Tomorrow";
+  }
+  const ms = parseTimezoneIsoMs(`${dateKey}T00:00:00+05:30`);
+  if (ms === null) {
+    return dateKey;
+  }
+  return new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "short"
+  }).format(new Date(ms));
 }

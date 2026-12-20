@@ -29,18 +29,29 @@ export class SnsNotificationAdapter implements NotificationAdapter {
 
   async dispatch(payload: AlertDispatchPayload): Promise<NotificationDispatchResult> {
     const { alert, recipientEmail } = payload;
-    const rawSubject = `[DEMO_SIMULATED] Fog Mode ${alert.transitionType}: ${alert.currentState}`;
+    const mode = alert.dataSourceMode ?? "DEMO_SIMULATED";
+    const rawSubject = `[${mode}] Fog Mode ${alert.transitionType}: ${alert.currentState}`;
     const subject = rawSubject.slice(0, 100);
+    const headerLine =
+      mode === "DEMO_SIMULATED"
+        ? "Fog Mode Connection-Risk Alert (DEMO_SIMULATED — illustrative simulated telemetry, not live railway operations)"
+        : "Fog Mode Connection-Risk Alert (LIVE — live rail telemetry adapter)";
 
     const lines = [
-      "Fog Mode Connection-Risk Alert (DEMO_SIMULATED — illustrative simulated telemetry, not live railway operations)",
+      headerLine,
       "",
       `Trip ID: ${alert.tripId}`,
       `Transition: ${alert.previousState} -> ${alert.currentState} (${alert.transitionType})`,
       `Summary: ${alert.summary}`,
       `Idempotency Key: ${alert.idempotencyKey}`,
       `Timestamp (UTC): ${alert.createdAt}`,
-      ...(recipientEmail ? [`Intended Contact (DEMO): ${recipientEmail}`] : [])
+      ...(recipientEmail
+        ? [
+            mode === "DEMO_SIMULATED"
+              ? `Intended Contact (DEMO): ${recipientEmail}`
+              : `Intended Contact: ${recipientEmail}`
+          ]
+        : [])
     ];
 
     try {
@@ -52,7 +63,7 @@ export class SnsNotificationAdapter implements NotificationAdapter {
           MessageAttributes: {
             dataSourceMode: {
               DataType: "String",
-              StringValue: "DEMO_SIMULATED"
+              StringValue: mode
             },
             transitionType: {
               DataType: "String",
@@ -69,13 +80,13 @@ export class SnsNotificationAdapter implements NotificationAdapter {
       const messageId = response.MessageId ?? "unknown";
       return {
         status: "PUBLISHED_SNS",
-        detail: `Published [DEMO_SIMULATED] alert to SNS topic (MessageId: ${messageId}).`
+        detail: `Published [${mode}] alert to SNS topic (MessageId: ${messageId}).`
       };
     } catch (error) {
       const reason = error instanceof Error ? error.message : "Unknown SNS error";
       return {
         status: "FAILED_SNS",
-        detail: `Failed to publish [DEMO_SIMULATED] alert to SNS topic: ${reason}`
+        detail: `Failed to publish [${mode}] alert to SNS topic: ${reason}`
       };
     }
   }

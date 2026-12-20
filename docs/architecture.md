@@ -28,8 +28,10 @@ flowchart LR
    - Pure TypeScript functions with zero imports from `@aws-sdk/*` or `aws-lambda` and no `Date.now()` calls.
    - Deterministic evaluation of transfer margin, delay uncertainty from stale feeds, and next feasible service selection.
 
-3. **Explicit Simulated Telemetry (`backend/src/providers/`):**
-   - `SimulatedFeedProvider` supports deterministic per-trip delay/freshness overrides and tags every response `mode: "DEMO_SIMULATED"`.
+3. **Explicit Simulated Telemetry & Optional Live Adapter Seams (`backend/src/providers/`, `backend/src/adapters/`):**
+   - `SimulatedFeedProvider` is the explicit default in both `createBackendContainer` and `createRuntimeContainer`, supporting deterministic per-trip delay/freshness overrides and tagging every response `mode: "DEMO_SIMULATED"`.
+   - `LiveFeedProvider` (`backend/src/providers/liveFeedProvider.ts`) is an off-by-default skeleton activated only when `FEED_BACKEND=live` **and** a `liveFeedFetchDelay` function is supplied; otherwise `createRuntimeContainer` fails closed.
+   - `RailKitFeedProvider` (`backend/src/providers/railKitFeedProvider.ts`, backed by `railKitAdapter.ts` and `railkit@^6.0.5`) is an optional adapter activated only when **both** `FEED_BACKEND=railkit` and `RAILKIT_API_KEY` are explicitly configured; it tags live responses `mode: "LIVE_RAILKIT"` and falls back to `SimulatedFeedProvider` (`DEMO_SIMULATED`) for synthetic `FM-*` IDs, missing timestamps, errors, or quota limits. AWS deployments omit `RAILKIT_API_KEY` and remain simulated-only.
 
 4. **Repository & Notification Abstractions (`backend/src/repositories/`, `backend/src/providers/`):**
    - `TripRepository`, `AlertRepository`, and `NotificationAdapter` decouple business services from storage and delivery mechanisms.
@@ -55,3 +57,10 @@ Alert emission is driven strictly by **state transitions** and **idempotency key
   - When `TripRepository` persists the transition, `stateEpoch` increments, preventing repeated monitor ticks from re-triggering while allowing genuine future transitions (e.g., recovery followed by a later escalation) to notify once each.
 - **Honest Local Notification Status:**
   - `LocalNotificationAdapter` records alert events with `notificationStatus: "RECORDED_LOCAL"` and explicitly notes that email delivery is not performed locally.
+
+## Known Limitations
+
+- **No authentication or authorization:** API Gateway routes are public for hackathon demonstration; throttling, cooldown caching, and `ENABLE_PUBLIC_MONITOR_RUN=false` reduce abuse and cost but are not authentication.
+- **Simulated telemetry default:** All shipped AWS and local defaults use `DEMO_SIMULATED` fixtures (`SimulatedFeedProvider`). `LiveFeedProvider` and `RailKitFeedProvider` require explicit opt-in configuration and are off in AWS (`railkit` also ships an obfuscated npm entry file and is not active in deployed Lambdas).
+- **In-memory simulation cache with persisted rehydration:** `SimulatedFeedProvider` keeps overrides in an in-process `Map`, now backed by the optional `TripRecord.simulation` field so cold Lambda containers rehydrate overrides from DynamoDB (with `preferPersistedState` kept as a fallback for legacy records).
+- **Demo-only timetable fixture:** `DEMO_TIMETABLE` is pinned to `2026-12-17`. `TripService` automatically aligns the timetable by the same offset as rebased presets (`scenarioId`), the relative Indian corridor demo (`FM-268`), or matching `leg2.serviceId` fixtures so backup services (such as `FM-214` and `FM-272`) remain resolvable for today's dates; custom journeys with unknown service IDs still fall back to the unshifted demo timetable.

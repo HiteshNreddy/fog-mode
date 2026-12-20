@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type {
   AlertEventRecord,
   AlertTransitionType,
+  DataMode,
   RiskState
 } from "@fog-mode/shared";
 import type { NotificationAdapter } from "../providers/notificationAdapter.js";
@@ -14,7 +15,14 @@ export interface EvaluateTransitionInput {
   readonly currentState: RiskState;
   readonly summary: string;
   readonly recipientEmail?: string;
+  readonly dataSourceMode?: DataMode;
   readonly timestamp: string;
+}
+
+export interface RecordTransitionOutput {
+  readonly transitionDetected: boolean;
+  readonly record: AlertEventRecord | null;
+  readonly deduplicated: boolean;
 }
 
 export interface EvaluateTransitionOutput {
@@ -54,15 +62,16 @@ export class AlertEngine {
     private readonly notificationAdapter: NotificationAdapter
   ) {}
 
-  async evaluateTransition(input: EvaluateTransitionInput): Promise<EvaluateTransitionOutput> {
+  async recordTransition(input: EvaluateTransitionInput): Promise<RecordTransitionOutput> {
     if (input.previousState === input.currentState) {
       return {
         transitionDetected: false,
-        alertEmitted: null,
+        record: null,
         deduplicated: false
       };
     }
 
+    const dataSourceMode: DataMode = input.dataSourceMode ?? "DEMO_SIMULATED";
     const transitionType = resolveTransitionType(input.previousState, input.currentState);
     const idempotencyKey = buildAlertIdempotencyKey({
       tripId: input.tripId,
@@ -78,32 +87,47 @@ export class AlertEngine {
       previousState: input.previousState,
       currentState: input.currentState,
       transitionType,
-      summary: `[DEMO_SIMULATED] ${input.previousState} -> ${input.currentState}: ${input.summary}`,
+      summary: `[${dataSourceMode}] ${input.previousState} -> ${input.currentState}: ${input.summary}`,
       notificationStatus: "RECORDED_LOCAL",
       notificationDetail: input.recipientEmail
         ? `Alert event recorded locally for ${input.recipientEmail} (email delivery not enabled in local mode).`
         : "Alert event recorded locally (email delivery not enabled in local mode).",
-      dataSourceMode: "DEMO_SIMULATED",
+      dataSourceMode,
+      dispatched: false,
       createdAt: input.timestamp
     };
 
     const { recorded, record } = await this.alertRepository.recordTransitionIfNew(candidateRecord);
     if (!recorded) {
+      // Preserve deduplicated: true for concurrent callers; expose the record only
+      // when undispatched so TripService can recover an orphan after winning save().
       return {
         transitionDetected: true,
-        alertEmitted: null,
+        record: record.dispatched === false ? record : null,
         deduplicated: true
       };
     }
 
+    return {
+      transitionDetected: true,
+      record,
+      deduplicated: false
+    };
+  }
+
+  async dispatchRecordedTransition(
+    record: AlertEventRecord,
+    recipientEmail?: string
+  ): Promise<AlertEventRecord> {
     const dispatchResult = await this.notificationAdapter.dispatch({
       alert: record,
-      ...(input.recipientEmail !== undefined ? { recipientEmail: input.recipientEmail } : {})
+      ...(recipientEmail !== undefined ? { recipientEmail } : {})
     });
 
     if (
       (dispatchResult.status !== record.notificationStatus ||
-        dispatchResult.detail !== record.notificationDetail) &&
+        dispatchResult.detail !== record.notificationDetail ||
+        record.dispatched === false) &&
       typeof this.alertRepository.updateDispatchStatus === "function"
     ) {
       await this.alertRepository.updateDispatchStatus(
@@ -113,11 +137,28 @@ export class AlertEngine {
       );
     }
 
-    const finalRecord: AlertEventRecord = {
+    return {
       ...record,
       notificationStatus: dispatchResult.status,
-      notificationDetail: dispatchResult.detail
+      notificationDetail: dispatchResult.detail,
+      dispatched: true
     };
+  }
+
+  async evaluateTransition(input: EvaluateTransitionInput): Promise<EvaluateTransitionOutput> {
+    const recorded = await this.recordTransition(input);
+    if (!recorded.transitionDetected || recorded.deduplicated || recorded.record === null) {
+      return {
+        transitionDetected: recorded.transitionDetected,
+        alertEmitted: null,
+        deduplicated: recorded.deduplicated
+      };
+    }
+
+    const finalRecord = await this.dispatchRecordedTransition(
+      recorded.record,
+      input.recipientEmail
+    );
 
     return {
       transitionDetected: true,

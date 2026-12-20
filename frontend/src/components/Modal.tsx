@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useI18n } from "../i18n";
 import { getPrefersReducedMotion } from "../lib/motion";
 import { Button } from "./Button";
 
@@ -19,6 +20,7 @@ export function Modal({
 }: ModalProps): React.JSX.Element | null {
   const [rendered, setRendered] = useState(open);
   const [closing, setClosing] = useState(false);
+  const { t } = useI18n();
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement | null>(null);
 
@@ -91,8 +93,8 @@ export function Modal({
               {title}
             </h2>
           </div>
-          <Button variant="secondary" size="sm" onClick={onClose} aria-label="Close modal">
-            Close
+          <Button variant="secondary" size="sm" onClick={onClose} aria-label={t("modal.closeAria")}>
+            {t("modal.close")}
           </Button>
         </div>
         {children}

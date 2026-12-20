@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useI18n } from "../i18n";
 import { checkBackendHealth } from "../lib/fogModeApi";
 import { getPrefersReducedMotion } from "../lib/motion";
 import { Badge } from "./Badge";
@@ -48,6 +49,7 @@ export function WinterLoader({
   const [errorDetail, setErrorDetail] = useState<string>("");
   const [attempt, setAttempt] = useState<number>(0);
   const [allowRetryRecovery, setAllowRetryRecovery] = useState<boolean>(false);
+  const { t } = useI18n();
 
   useEffect(() => {
     if (typeof window === "undefined") {
@@ -77,9 +79,7 @@ export function WinterLoader({
 
       setStageIndex(2);
       if (forcedError) {
-        setErrorDetail(
-          "Could not verify winter dispatch workspace initialization. Retry to reconnect."
-        );
+        setErrorDetail(t("loader.errorDetail"));
         setPhase("error");
         return;
       }
@@ -130,10 +130,10 @@ export function WinterLoader({
 
   const stageLabel =
     stageIndex <= 1
-      ? "Preparing Indian winter rail assets…"
+      ? t("loader.stage1")
       : stageIndex === 2
-        ? "Checking Milestone 3 dispatch engine…"
-        : "Dispatch environment ready";
+        ? t("loader.stage2")
+        : t("loader.stage3");
 
   const progressPct = stageIndex <= 1 ? 35 : stageIndex === 2 ? 72 : 100;
 
@@ -143,7 +143,7 @@ export function WinterLoader({
       data-phase={phase}
       role="dialog"
       aria-modal="true"
-      aria-label="Fog Mode initialization"
+      aria-label={t("loader.ariaLabel")}
     >
       <SnowfallBackdrop />
 
@@ -151,14 +151,14 @@ export function WinterLoader({
         <div className="fm-loader-brand">
           <FogModeLogo />
           <span className="fm-wordmark">Fog Mode</span>
-          <Badge tone="NEUTRAL" label="DEMO_SIMULATED" />
+          <Badge tone="NEUTRAL" label={t("risk.state.NEUTRAL")} />
         </div>
 
         {phase === "error" ? (
           <ErrorState
-            title="Initialization interrupted"
+            title={t("loader.errorTitle")}
             message={errorDetail}
-            retryLabel="Retry dispatch setup"
+            retryLabel={t("loader.retry")}
             onRetry={() => {
               setAllowRetryRecovery(true);
               setAttempt((prev) => prev + 1);

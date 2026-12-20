@@ -1,7 +1,7 @@
 export const RISK_STATES = ["SAFE", "AT_RISK", "MISSED"] as const;
 export type RiskState = (typeof RISK_STATES)[number];
 
-export const DATA_MODES = ["DEMO_SIMULATED", "LIVE"] as const;
+export const DATA_MODES = ["DEMO_SIMULATED", "LIVE", "LIVE_RAILKIT"] as const;
 export type DataMode = (typeof DATA_MODES)[number];
 
 export const PLATFORM_RELATIONS = ["same", "different", "unknown"] as const;
@@ -71,7 +71,7 @@ export interface TimetableService {
   readonly scheduledDeparture: string;
   readonly scheduledArrival: string;
   readonly platform?: string;
-  readonly dataMode: "DEMO_SIMULATED";
+  readonly dataMode: DataMode;
 }
 
 export interface NextServiceRecommendation {
@@ -141,8 +141,16 @@ export interface AlertEventRecord {
   readonly summary: string;
   readonly notificationStatus: NotificationStatus;
   readonly notificationDetail: string;
-  readonly dataSourceMode: "DEMO_SIMULATED";
+  readonly dataSourceMode: DataMode;
+  readonly dispatched?: boolean;
   readonly createdAt: string;
+}
+
+export interface TripSimulationState {
+  readonly delayMin: number;
+  readonly lastUpdateAt: string;
+  readonly leg2DelayMin?: number;
+  readonly recordedAt?: string;
 }
 
 export interface TripRecord {
@@ -153,6 +161,7 @@ export interface TripRecord {
   readonly currentDelayMin: number;
   readonly active: boolean;
   readonly stateEpoch: number;
+  readonly simulation?: TripSimulationState;
   readonly assessment: EvaluateJourneyResponse;
   readonly createdAt: string;
   readonly updatedAt: string;

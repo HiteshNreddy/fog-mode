@@ -7,7 +7,7 @@ import type {
   TripResponse
 } from "@fog-mode/shared";
 import { SCENARIO_PRESETS } from "../src/data/scenarios.js";
-import { createBackendContainer } from "../src/handlers/httpRouter.js";
+import { createBackendContainer, createHttpDispatcher } from "../src/handlers/httpRouter.js";
 import { startLocalServer, type LocalServerInstance } from "../src/handlers/localServer.js";
 
 const serversToClose: LocalServerInstance[] = [];
@@ -299,5 +299,84 @@ describe("local HTTP API and monitor handler", () => {
       `trip:${tripId}:epoch:2:MISSED->SAFE`,
       `trip:${tripId}:epoch:3:SAFE->AT_RISK`
     ]);
+  });
+
+  it("aggregates monitor dataSource using the oldest lastUpdateAt and worst-case staleness", async () => {
+    const clockTime = "2026-12-17T08:30:00Z";
+    const container = createBackendContainer(() => new Date(clockTime));
+    const clearPreset = SCENARIO_PRESETS.find((s) => s.id === "clear-morning")!;
+
+    // Trip 1: stale telemetry (lastUpdateAt 20 minutes ago)
+    await container.tripService.createTrip({
+      journey: clearPreset.journey,
+      scenarioId: clearPreset.id,
+      now: clockTime,
+      lastUpdateAt: "2026-12-17T08:10:00Z"
+    });
+
+    // Trip 2: fresh telemetry (lastUpdateAt 1 minute ago)
+    await container.tripService.createTrip({
+      journey: clearPreset.journey,
+      scenarioId: clearPreset.id,
+      now: clockTime,
+      lastUpdateAt: "2026-12-17T08:29:00Z"
+    });
+
+    const result = await container.monitorHandler.run();
+    expect(result.evaluatedCount).toBe(2);
+    expect(result.dataSource.mode).toBe("DEMO_SIMULATED");
+    expect(result.dataSource.lastUpdateAt).toBe("2026-12-17T08:10:00.000Z");
+    expect(result.dataSource.dataAgeMin).toBe(20);
+    expect(result.dataSource.isStale).toBe(true);
+  });
+
+  it("caches POST /monitor/run inside cooldown window and returns fresh result after it", async () => {
+    let clockTime = "2026-12-17T08:15:00.000Z";
+    const { dispatch, container } = createHttpDispatcher({
+      clock: () => new Date(clockTime),
+      env: { MONITOR_RUN_COOLDOWN_SECONDS: "10" }
+    });
+
+    const first = await dispatch({ method: "POST", path: "/monitor/run" });
+    expect(first.statusCode).toBe(200);
+    const firstBody = JSON.parse(first.body) as MonitorRunResult;
+    expect(firstBody.evaluatedAt).toBe("2026-12-17T08:15:00.000Z");
+    expect(firstBody.evaluatedCount).toBe(0);
+
+    // Add a trip and advance clock by 5 seconds (still inside 10s cooldown).
+    const clearPreset = SCENARIO_PRESETS.find((s) => s.id === "clear-morning")!;
+    await container.tripService.createTrip({
+      journey: clearPreset.journey,
+      scenarioId: clearPreset.id,
+      now: clockTime,
+      lastUpdateAt: "2026-12-17T08:14:00.000Z"
+    });
+    clockTime = "2026-12-17T08:15:05.000Z";
+
+    const cached = await dispatch({ method: "POST", path: "/monitor/run" });
+    expect(cached.statusCode).toBe(200);
+    const cachedBody = JSON.parse(cached.body) as MonitorRunResult;
+    expect(cachedBody).toEqual(firstBody);
+
+    // Advance past 10s cooldown window.
+    clockTime = "2026-12-17T08:15:11.000Z";
+    const fresh = await dispatch({ method: "POST", path: "/monitor/run" });
+    expect(fresh.statusCode).toBe(200);
+    const freshBody = JSON.parse(fresh.body) as MonitorRunResult;
+    expect(freshBody.evaluatedAt).toBe("2026-12-17T08:15:11.000Z");
+    expect(freshBody.evaluatedCount).toBe(1);
+  });
+
+  it("returns 404 NOT_FOUND for POST /monitor/run when ENABLE_PUBLIC_MONITOR_RUN is false", async () => {
+    const { dispatch } = createHttpDispatcher({
+      clock: () => new Date("2026-12-17T08:15:00.000Z"),
+      env: { ENABLE_PUBLIC_MONITOR_RUN: "false" }
+    });
+
+    const res = await dispatch({ method: "POST", path: "/monitor/run" });
+    expect(res.statusCode).toBe(404);
+    expect(JSON.parse(res.body) as ApiErrorResponse).toMatchObject({
+      error: { code: "NOT_FOUND" }
+    });
   });
 });

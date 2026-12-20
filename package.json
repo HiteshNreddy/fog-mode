@@ -17,6 +17,10 @@
     "dev:frontend": "npm run dev -w @fog-mode/frontend",
     "typecheck": "npm run build -w @fog-mode/shared && npm run typecheck -w @fog-mode/backend && npm run typecheck -w @fog-mode/frontend",
     "test": "npm run test --workspaces --if-present",
+    "i18n:check": "node scripts/check-i18n.mjs",
     "build": "npm run build -w @fog-mode/shared && npm run build -w @fog-mode/backend && npm run build -w @fog-mode/frontend"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12"
   }
 }
