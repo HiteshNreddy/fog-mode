@@ -3,6 +3,7 @@ import type {
   NextServiceRecommendation,
   TimetableService
 } from "@fog-mode/shared";
+import { resolveStationCode } from "../data/stationCodes.js";
 import {
   minutesBetween,
   parseTimezoneAwareTimestamp,
@@ -11,6 +12,7 @@ import {
 } from "./riskEngine.js";
 
 const MS_PER_MINUTE = 60_000;
+const MS_PER_DAY = 24 * 60 * MS_PER_MINUTE;
 
 export interface FindNextServiceInput {
   readonly journey: JourneyInput;
@@ -19,9 +21,14 @@ export interface FindNextServiceInput {
   readonly timetable: readonly TimetableService[];
 }
 
+function normalizeStationKey(value: string): string {
+  return (resolveStationCode(value) ?? value).trim().toLowerCase();
+}
+
 /**
  * Searches deterministic timetable fixtures for the earliest feasible connecting
- * service on the Leg 2 corridor. Never invents services; returns null if none match.
+ * service on the Leg 2 corridor. Normalizes station names/codes and allows a
+ * next-day fallback only when no later same-day service matches.
  */
 export function findNextFeasibleService(
   input: FindNextServiceInput
@@ -41,17 +48,18 @@ export function findNextFeasibleService(
     "leg2.scheduledTime"
   );
 
-  const targetOrigin = journey.leg2.origin.trim().toLowerCase();
-  const targetDestination = journey.leg2.destination.trim().toLowerCase();
+  const targetOrigin = normalizeStationKey(journey.leg2.origin);
+  const targetDestination = normalizeStationKey(journey.leg2.destination);
   const currentServiceId = journey.leg2.serviceId.trim().toLowerCase();
 
   const matchingServices = timetable
     .filter((service) => {
       const sameCorridor =
-        service.origin.trim().toLowerCase() === targetOrigin &&
-        service.destination.trim().toLowerCase() === targetDestination;
-      const isDifferentLaterService = service.serviceId.trim().toLowerCase() !== currentServiceId;
-      return sameCorridor && isDifferentLaterService;
+        normalizeStationKey(service.origin) === targetOrigin &&
+        normalizeStationKey(service.destination) === targetDestination;
+      const isDifferentService =
+        service.serviceId.trim().toLowerCase() !== currentServiceId;
+      return sameCorridor && isDifferentService;
     })
     .map((service) => ({
       service,
@@ -60,23 +68,33 @@ export function findNextFeasibleService(
         `timetable[${service.serviceId}].scheduledDeparture`
       )
     }))
-    .filter((candidate) => candidate.departureMs > currentLeg2DepartureMs)
     .sort((a, b) => a.departureMs - b.departureMs);
 
-  for (const candidate of matchingServices) {
+  const sameDayLater = matchingServices.filter(
+    (candidate) => candidate.departureMs > currentLeg2DepartureMs
+  );
+  const usingNextDayFallback = sameDayLater.length === 0;
+  const candidatePool = usingNextDayFallback ? matchingServices : sameDayLater;
+
+  for (const candidate of candidatePool) {
+    const effectiveDepartureMs = usingNextDayFallback
+      ? candidate.departureMs + MS_PER_DAY
+      : candidate.departureMs;
+
     const { bufferMin } = resolvePlatformTransfer(
       journey.leg1.platform,
       candidate.service.platform
     );
     const transferNeededMin = journey.userBufferMin + bufferMin;
     const readyToBoardMs = predictedArrivalMs + transferNeededMin * MS_PER_MINUTE;
-    const slackMin = minutesBetween(candidate.departureMs, readyToBoardMs);
+    const slackMin = minutesBetween(effectiveDepartureMs, readyToBoardMs);
 
     if (slackMin > 0) {
       const isTentativeDueToStaleData = slackMin - uncertaintyMin <= 0;
+      const dayPrefix = usingNextDayFallback ? "Next-day demo backup: " : "";
       const reason = isTentativeDueToStaleData
-        ? `Earliest later service (${slackMin} min nominal slack, tentative under ±${uncertaintyMin} min data uncertainty).`
-        : `Earliest later service with ${slackMin} min nominal slack (${transferNeededMin} min transfer required).`;
+        ? `${dayPrefix}Earliest later service (${slackMin} min nominal slack, tentative under ±${uncertaintyMin} min data uncertainty).`
+        : `${dayPrefix}Earliest later service with ${slackMin} min nominal slack (${transferNeededMin} min transfer required).`;
 
       return {
         service: candidate.service,

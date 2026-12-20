@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n";
 import { Button } from "./Button";
 
 export interface LoadingStateProps {
@@ -5,14 +6,16 @@ export interface LoadingStateProps {
 }
 
 export function LoadingState({
-  label = "Evaluating simulated connection data..."
+  label
 }: LoadingStateProps): React.JSX.Element {
+  const { t } = useI18n();
+  const resolvedLabel = label ?? t("feedback.loadingDefault");
   return (
     <div
       className="fm-state-box"
       role="status"
       aria-busy="true"
-      aria-label={label}
+      aria-label={resolvedLabel}
     >
       <div className="fm-skeleton-stack">
         <div className="fm-skeleton-line fm-skeleton-line--title" />
@@ -62,10 +65,12 @@ export interface ErrorStateProps {
 export function ErrorState({
   title,
   message,
-  retryLabel = "Try again",
+  retryLabel,
   retrying = false,
   onRetry
 }: ErrorStateProps): React.JSX.Element {
+  const { t } = useI18n();
+  const resolvedRetry = retryLabel ?? t("feedback.retryDefault");
   return (
     <div className="fm-state-box fm-state-box--error fm-tab-panel" role="alert">
       <p className="fm-state-box__title">{title}</p>
@@ -73,7 +78,7 @@ export function ErrorState({
       {onRetry ? (
         <div className="fm-state-box__action">
           <Button variant="destructive" size="sm" loading={retrying} onClick={onRetry}>
-            {retryLabel}
+            {resolvedRetry}
           </Button>
         </div>
       ) : null}

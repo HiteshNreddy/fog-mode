@@ -2,6 +2,48 @@ import type { ScenarioPreset } from "@fog-mode/shared";
 
 export const DEMO_SCENARIOS_DATA_MODE = "DEMO_SIMULATED" as const;
 
+function shiftIsoTimestamp(iso: string, offsetMs: number): string {
+  const parsedMs = Date.parse(iso);
+  if (!Number.isFinite(parsedMs)) {
+    throw new Error(`Invalid ISO timestamp for rebasing: '${iso}'`);
+  }
+  return new Date(parsedMs + offsetMs).toISOString();
+}
+
+/**
+ * Pure helper that shifts every timestamp in a scenario preset by a constant
+ * offset so `scenario.now` aligns with `nowIso` while preserving every relative
+ * gap (leg1 arrival, leg2 departure, lastUpdateAt). Does not mutate the input.
+ */
+export function rebaseScenarioToNow(scenario: ScenarioPreset, nowIso: string): ScenarioPreset {
+  const scenarioNowMs = Date.parse(scenario.now);
+  const targetNowMs = Date.parse(nowIso);
+  if (!Number.isFinite(scenarioNowMs)) {
+    throw new Error(`Invalid scenario.now timestamp: '${scenario.now}'`);
+  }
+  if (!Number.isFinite(targetNowMs)) {
+    throw new Error(`Invalid target nowIso timestamp: '${nowIso}'`);
+  }
+  const offsetMs = targetNowMs - scenarioNowMs;
+
+  return {
+    ...scenario,
+    now: new Date(targetNowMs).toISOString(),
+    lastUpdateAt: shiftIsoTimestamp(scenario.lastUpdateAt, offsetMs),
+    journey: {
+      ...scenario.journey,
+      leg1: {
+        ...scenario.journey.leg1,
+        scheduledTime: shiftIsoTimestamp(scenario.journey.leg1.scheduledTime, offsetMs)
+      },
+      leg2: {
+        ...scenario.journey.leg2,
+        scheduledTime: shiftIsoTimestamp(scenario.journey.leg2.scheduledTime, offsetMs)
+      }
+    }
+  };
+}
+
 export const SCENARIO_PRESETS: readonly ScenarioPreset[] = [
   {
     id: "clear-morning",

@@ -5,6 +5,7 @@ import type {
   HealthResponse,
   JourneyInput,
   MonitorRunResult,
+  RiskState,
   ScenarioPreset,
   ScenariosResponse,
   SimulateTripRequest,
@@ -14,7 +15,6 @@ import type {
   TripsListResponse
 } from "@fog-mode/shared";
 import type { ButtonFeedback } from "../components/Button";
-import { STATIC_PREVIEW_SAMPLE } from "../data/staticPreview";
 import {
   BackendApiError,
   checkBackendHealth,
@@ -26,11 +26,14 @@ import {
   runBackendMonitor,
   simulateBackendTrip
 } from "../lib/fogModeApi";
+import { getLocale, translate } from "../i18n";
 import { createRelativeDemoJourney, isHistoricalJourney } from "../lib/journeyForm";
 
 export const ACTIVE_TRIP_STORAGE_KEY = "fog-mode.activeTripId";
 const DEFAULT_SIM_NOW = "2026-12-17T06:25:00+05:30";
 const DEFAULT_SIM_LAST_UPDATE = "2026-12-17T06:01:00+05:30";
+const DEFAULT_SIM_DELAY_MIN = 3;
+const DEFAULT_TELEMETRY_AGE_MIN = 24;
 
 export type SessionHydrationStatus = "loading" | "ready" | "empty" | "offline" | "error";
 export type LowerSectionTab = "transfer" | "alerts";
@@ -178,14 +181,18 @@ function createBrowserSessionStorage(): TripStorageAdapter {
   };
 }
 
-function classifyBackendError(error: unknown, fallbackAction = "Retry"): SessionErrorState {
+function classifyBackendError(
+  error: unknown,
+  fallbackAction = translate(getLocale(), "errors.retryDefaultAction")
+): SessionErrorState {
+  const locale = getLocale();
   if (error instanceof BackendApiError) {
     if (error.statusCode === 503 || error.code === "BACKEND_UNREACHABLE") {
       return {
         statusCode: 503,
         code: error.code,
         message: error.message,
-        actionLabel: "Reconnect Backend"
+        actionLabel: translate(locale, "errors.reconnectBackendAction")
       };
     }
     if (error.statusCode === 504 || error.code === "TIMEOUT") {
@@ -193,7 +200,7 @@ function classifyBackendError(error: unknown, fallbackAction = "Retry"): Session
         statusCode: 504,
         code: error.code,
         message: error.message,
-        actionLabel: "Retry Request"
+        actionLabel: translate(locale, "errors.retryRequestAction")
       };
     }
     return {
@@ -206,7 +213,7 @@ function classifyBackendError(error: unknown, fallbackAction = "Retry"): Session
   return {
     statusCode: 500,
     code: "UNKNOWN_ERROR",
-    message: error instanceof Error ? error.message : "Unexpected session error.",
+    message: error instanceof Error ? error.message : translate(locale, "errors.unexpectedSession"),
     actionLabel: fallbackAction
   };
 }
@@ -257,8 +264,8 @@ export function createTripSessionStore(options?: {
     createError: null,
     activeTab: "transfer",
     selectedPresetId: "at-risk-stale",
-    delayInput: String(STATIC_PREVIEW_SAMPLE.journey.leg1.estimatedDelayMin),
-    feedAgeInput: String(STATIC_PREVIEW_SAMPLE.evaluation.margins.dataAgeMin)
+    delayInput: String(DEFAULT_SIM_DELAY_MIN),
+    feedAgeInput: String(DEFAULT_TELEMETRY_AGE_MIN)
   };
 
   const listeners = new Set<() => void>();
@@ -293,6 +300,10 @@ export function createTripSessionStore(options?: {
   ) => {
     storage.removeItem(ACTIVE_TRIP_STORAGE_KEY);
     seenAlertIds.clear();
+    const locale = getLocale();
+    const targetLabel = getApiConfiguration().isRemote
+      ? translate(locale, "modal.targetAws")
+      : translate(locale, "modal.targetLocal");
     emit({
       activeTripId: null,
       activeTrip: null,
@@ -303,13 +314,16 @@ export function createTripSessionStore(options?: {
       hydrationStatus: trips.length === 0 ? "empty" : "ready",
       staleRecoveryNotice: {
         expiredTripId: missingTripId,
-        message: `Saved session trip "${missingTripId}" was no longer found on the backend (404 TRIP_NOT_FOUND). The stale session reference has been cleared.`
+        message: translate(locale, "errors.stale404ClearedDetail", { tripId: missingTripId })
       },
       lastError: {
         statusCode: 404,
         code: "TRIP_NOT_FOUND",
-        message: `Trip "${missingTripId}" could not be restored from the ${getApiConfiguration().isRemote ? "AWS" : "local"} backend.`,
-        actionLabel: "Start New Trip Session"
+        message: translate(locale, "errors.stale404TargetDetail", {
+          tripId: missingTripId,
+          target: targetLabel
+        }),
+        actionLabel: translate(locale, "errors.startNewSessionAction")
       }
     });
   };
@@ -520,14 +534,14 @@ export function createTripSessionStore(options?: {
 
     if (!Number.isFinite(parsedDelay) || parsedDelay < 0) {
       emit({
-        simError: "Simulated delay must be a non-negative number of minutes.",
+        simError: translate(getLocale(), "simulator.delayNonNegative"),
         simFeedback: "error"
       });
       return;
     }
     if (!Number.isFinite(parsedAge) || parsedAge < 0) {
       emit({
-        simError: "Telemetry age must be zero or positive minutes.",
+        simError: translate(getLocale(), "simulator.ageNonNegative"),
         simFeedback: "error"
       });
       return;
@@ -543,7 +557,7 @@ export function createTripSessionStore(options?: {
 
     try {
       let tripId = state.activeTripId;
-      let previousState = state.activeTrip?.assessment.state ?? STATIC_PREVIEW_SAMPLE.evaluation.state;
+      let previousState: RiskState = state.activeTrip?.assessment.state ?? "SAFE";
 
       if (!tripId) {
         const seed = createRelativeDemoJourney();

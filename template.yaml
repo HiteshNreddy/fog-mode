@@ -33,6 +33,18 @@ Parameters:
     Type: String
     Default: ""
     Description: Optional verified email address to subscribe to the DEMO_SIMULATED SNS alerts topic.
+  EnablePublicMonitorRun:
+    Type: String
+    Default: "true"
+    AllowedValues:
+      - "true"
+      - "false"
+    Description: Controls whether POST /monitor/run is publicly reachable. Set to "false" in production and rely on the EventBridge schedule only.
+  MonitorRunCooldownSeconds:
+    Type: Number
+    Default: 10
+    MinValue: 0
+    Description: Minimum seconds between uncached POST /monitor/run sweeps per warm API Lambda container (0 disables cooldown).
 
 Conditions:
   HasPermissionsBoundary: !Not
@@ -321,6 +333,13 @@ Resources:
     Type: AWS::Serverless::HttpApi
     Properties:
       Name: !Sub fog-mode-${EnvironmentName}-http-api
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 20
+        ThrottlingRateLimit: 10
+      RouteSettings:
+        "POST /monitor/run":
+          ThrottlingBurstLimit: 2
+          ThrottlingRateLimit: 1
       CorsConfiguration:
         AllowOrigins: !Ref AllowedCorsOrigin
         AllowMethods:
@@ -342,6 +361,10 @@ Resources:
       CodeUri: backend/dist/lambda/api/
       Handler: index.handler
       Role: !GetAtt FogModeApiRole.Arn
+      Environment:
+        Variables:
+          ENABLE_PUBLIC_MONITOR_RUN: !Ref EnablePublicMonitorRun
+          MONITOR_RUN_COOLDOWN_SECONDS: !Ref MonitorRunCooldownSeconds
       Events:
         GetHealth:
           Type: HttpApi

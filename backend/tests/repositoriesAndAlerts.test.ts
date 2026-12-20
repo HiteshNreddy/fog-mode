@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { TripRecord } from "@fog-mode/shared";
 import { SCENARIO_PRESETS } from "../src/data/scenarios.js";
+import { DEMO_TIMETABLE } from "../src/data/timetable.js";
 import { LocalNotificationAdapter } from "../src/providers/localNotificationAdapter.js";
+import { SimulatedFeedProvider } from "../src/providers/simulatedFeed.js";
 import { InMemoryAlertRepository } from "../src/repositories/inMemoryAlertRepository.js";
 import { InMemoryTripRepository } from "../src/repositories/inMemoryTripRepository.js";
+import { TripConcurrencyError } from "../src/repositories/tripRepository.js";
 import { AlertEngine } from "../src/services/alertEngine.js";
+import { TripService } from "../src/services/tripService.js";
 
 function makeSampleTrip(tripId: string): TripRecord {
   const preset = SCENARIO_PRESETS[0]!;
@@ -159,5 +163,96 @@ describe("repositories and alertEngine", () => {
     expect(deduplicated).toHaveLength(4);
     expect(await alertRepo.listByTripId("trp_concurrent")).toHaveLength(1);
     expect(notifier.getDispatchedEvents()).toHaveLength(1);
+  });
+
+  it("records alert idempotently without dispatching notifications when save throws TripConcurrencyError", async () => {
+    const tripRepo = new InMemoryTripRepository();
+    const alertRepo = new InMemoryAlertRepository();
+    const notifier = new LocalNotificationAdapter();
+    const engine = new AlertEngine(alertRepo, notifier);
+    const feedProvider = new SimulatedFeedProvider();
+    const trip = makeSampleTrip("trp_race");
+    await tripRepo.create(trip);
+
+    // Override save to simulate a concurrent modification conflict.
+    const originalSave = tripRepo.save.bind(tripRepo);
+    tripRepo.save = async () => {
+      throw new TripConcurrencyError(trip.tripId);
+    };
+
+    const tripService = new TripService({
+      tripRepository: tripRepo,
+      alertRepository: alertRepo,
+      alertEngine: engine,
+      feedProvider,
+      timetable: DEMO_TIMETABLE
+    });
+
+    feedProvider.setTripSimulation(trip.tripId, {
+      delayMin: 30,
+      lastUpdateAt: "2026-12-17T08:16:00.000Z"
+    });
+
+    await expect(
+      tripService.evaluateExistingTrip(trip, "2026-12-17T08:16:00.000Z")
+    ).rejects.toBeInstanceOf(TripConcurrencyError);
+
+    expect(await alertRepo.listByTripId(trip.tripId)).toHaveLength(1);
+    expect(notifier.getDispatchedEvents()).toHaveLength(0);
+
+    // Restore original save and retry: the orphaned alert (dispatched: false) MUST now dispatch once.
+    tripRepo.save = originalSave;
+    const retried = await tripService.evaluateExistingTrip(trip, "2026-12-17T08:16:30.000Z");
+    expect(retried.trip.stateEpoch).toBe(1);
+    expect(retried.deduplicated).toBe(false);
+    expect(retried.alertEmitted).not.toBeNull();
+    expect(retried.alertEmitted?.dispatched).toBe(true);
+    expect(notifier.getDispatchedEvents()).toHaveLength(1);
+
+    // Once dispatched, a duplicate recordTransition for the same epoch/transition deduplicates cleanly.
+    const dupCheck = await engine.recordTransition({
+      tripId: trip.tripId,
+      stateEpoch: 0,
+      previousState: "SAFE",
+      currentState: "MISSED",
+      summary: "Duplicate check",
+      timestamp: "2026-12-17T08:17:00.000Z"
+    });
+    expect(dupCheck.deduplicated).toBe(true);
+    expect(dupCheck.record).toBeNull();
+  });
+
+  it("does not throw after saving the trip if notification dispatch fails", async () => {
+    const tripRepo = new InMemoryTripRepository();
+    const alertRepo = new InMemoryAlertRepository();
+    const failingNotifier = {
+      dispatch: async () => {
+        throw new Error("SNS publish timeout");
+      }
+    };
+    const engine = new AlertEngine(alertRepo, failingNotifier);
+    const feedProvider = new SimulatedFeedProvider();
+    const trip = makeSampleTrip("trp_dispatch_fail");
+    await tripRepo.create(trip);
+
+    const tripService = new TripService({
+      tripRepository: tripRepo,
+      alertRepository: alertRepo,
+      alertEngine: engine,
+      feedProvider,
+      timetable: DEMO_TIMETABLE
+    });
+
+    feedProvider.setTripSimulation(trip.tripId, {
+      delayMin: 30,
+      lastUpdateAt: "2026-12-17T08:16:00.000Z"
+    });
+
+    const outcome = await tripService.evaluateExistingTrip(trip, "2026-12-17T08:16:00.000Z");
+    expect(outcome.trip.assessment.state).toBe("MISSED");
+    expect(outcome.trip.stateEpoch).toBe(1);
+    expect(outcome.alertEmitted?.notificationStatus).toBe("FAILED_SNS");
+    expect(outcome.alertEmitted?.notificationDetail).toContain("SNS publish timeout");
+    expect((await tripRepo.getById(trip.tripId))?.stateEpoch).toBe(1);
   });
 });

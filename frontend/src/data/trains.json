@@ -1,0 +1,434 @@
+[
+  {
+    "serviceId": "FM-165",
+    "lineName": "Kaveri Express",
+    "origin": "Bengaluru City",
+    "destination": "Mysuru Junction",
+    "scheduledTime": "06:30",
+    "platform": "2",
+    "leg": 1
+  },
+  {
+    "serviceId": "16021",
+    "lineName": "Kaveri Express",
+    "origin": "KSR Bengaluru",
+    "destination": "Mysuru Junction",
+    "scheduledTime": "06:45",
+    "platform": "2",
+    "leg": 1
+  },
+  {
+    "serviceId": "16591",
+    "lineName": "Hampi Express",
+    "origin": "KSR Bengaluru",
+    "destination": "Mysuru Junction",
+    "scheduledTime": "07:10",
+    "platform": "5",
+    "leg": 1
+  },
+  {
+    "serviceId": "20607",
+    "lineName": "Vande Bharat Express",
+    "origin": "KSR Bengaluru",
+    "destination": "Mysuru Junction",
+    "scheduledTime": "10:25",
+    "platform": "1",
+    "leg": 1
+  },
+  {
+    "serviceId": "16228",
+    "lineName": "Talguppa–Mysuru Express",
+    "origin": "Shivamogga Town",
+    "destination": "Mysuru Junction",
+    "scheduledTime": "07:45",
+    "platform": "3",
+    "leg": 1
+  },
+  {
+    "serviceId": "16231",
+    "lineName": "Cuddalore–Mysuru Express",
+    "origin": "KSR Bengaluru",
+    "destination": "Mysuru Junction",
+    "scheduledTime": "08:40",
+    "platform": "4",
+    "leg": 1
+  },
+  {
+    "serviceId": "22682",
+    "lineName": "Chennai–Mysuru SF Express",
+    "origin": "Chennai Central",
+    "destination": "Mysuru Junction",
+    "scheduledTime": "09:15",
+    "platform": "1",
+    "leg": 1
+  },
+  {
+    "serviceId": "12007",
+    "lineName": "Shatabdi Express",
+    "origin": "KSR Bengaluru",
+    "destination": "Mysuru Junction",
+    "scheduledTime": "05:50",
+    "platform": "5",
+    "leg": 1
+  },
+  {
+    "serviceId": "12607",
+    "lineName": "Lalbagh Express",
+    "origin": "KSR Bengaluru",
+    "destination": "Mysuru Junction",
+    "scheduledTime": "07:00",
+    "platform": "3",
+    "leg": 1
+  },
+  {
+    "serviceId": "16526",
+    "lineName": "Kanyakumari Express",
+    "origin": "KSR Bengaluru",
+    "destination": "Mysuru Junction",
+    "scheduledTime": "07:25",
+    "platform": "1",
+    "leg": 1
+  },
+  {
+    "serviceId": "16530",
+    "lineName": "Intercity Express",
+    "origin": "KSR Bengaluru",
+    "destination": "Mysuru Junction",
+    "scheduledTime": "08:05",
+    "platform": "4",
+    "leg": 1
+  },
+  {
+    "serviceId": "16536",
+    "lineName": "Gol Gumbaz Express",
+    "origin": "KSR Bengaluru",
+    "destination": "Mysuru Junction",
+    "scheduledTime": "05:15",
+    "platform": "2",
+    "leg": 1
+  },
+  {
+    "serviceId": "16227",
+    "lineName": "Shivamogga–Mysuru Express",
+    "origin": "Shivamogga Town",
+    "destination": "Mysuru Junction",
+    "scheduledTime": "06:20",
+    "platform": "1",
+    "leg": 1
+  },
+  {
+    "serviceId": "12779",
+    "lineName": "Goa Express",
+    "origin": "KSR Bengaluru",
+    "destination": "Hubballi Jn",
+    "scheduledTime": "11:30",
+    "platform": "2",
+    "leg": 1
+  },
+  {
+    "serviceId": "16590",
+    "lineName": "Rani Chennamma Express",
+    "origin": "KSR Bengaluru",
+    "destination": "Belagavi",
+    "scheduledTime": "08:10",
+    "platform": "3",
+    "leg": 1
+  },
+  {
+    "serviceId": "12028",
+    "lineName": "Shatabdi Express",
+    "origin": "KSR Bengaluru",
+    "destination": "Chennai Central",
+    "scheduledTime": "06:00",
+    "platform": "2",
+    "leg": 1
+  },
+  {
+    "serviceId": "12658",
+    "lineName": "Chennai Mail",
+    "origin": "KSR Bengaluru",
+    "destination": "Chennai Central",
+    "scheduledTime": "22:00",
+    "platform": "3",
+    "leg": 1
+  },
+  {
+    "serviceId": "12627",
+    "lineName": "Karnataka Express",
+    "origin": "KSR Bengaluru",
+    "destination": "New Delhi",
+    "scheduledTime": "18:30",
+    "platform": "6",
+    "leg": 1
+  },
+  {
+    "serviceId": "22691",
+    "lineName": "Rajdhani Express",
+    "origin": "KSR Bengaluru",
+    "destination": "New Delhi",
+    "scheduledTime": "20:00",
+    "platform": "1",
+    "leg": 1
+  },
+  {
+    "serviceId": "12701",
+    "lineName": "Hussain Sagar Express",
+    "origin": "KSR Bengaluru",
+    "destination": "Secunderabad Junction",
+    "scheduledTime": "08:00",
+    "platform": "4",
+    "leg": 1
+  },
+  {
+    "serviceId": "12603",
+    "lineName": "Hyderabad Express",
+    "origin": "KSR Bengaluru",
+    "destination": "Secunderabad Junction",
+    "scheduledTime": "16:30",
+    "platform": "5",
+    "leg": 1
+  },
+  {
+    "serviceId": "16535",
+    "lineName": "Gol Gumbaz Express",
+    "origin": "Mysuru Junction",
+    "destination": "KSR Bengaluru",
+    "scheduledTime": "14:05",
+    "platform": "2",
+    "leg": 1
+  },
+  {
+    "serviceId": "12609",
+    "lineName": "Mysuru–Chennai Express",
+    "origin": "Mysuru Junction",
+    "destination": "Chennai Central",
+    "scheduledTime": "06:15",
+    "platform": "2",
+    "leg": 1
+  },
+  {
+    "serviceId": "12686",
+    "lineName": "Matsyagandha Express",
+    "origin": "KSR Bengaluru",
+    "destination": "Madgaon Junction",
+    "scheduledTime": "20:15",
+    "platform": "4",
+    "leg": 1
+  },
+  {
+    "serviceId": "FM-268",
+    "lineName": "Western Ghats Express",
+    "origin": "Mysuru Junction",
+    "destination": "Mangaluru Central",
+    "scheduledTime": "06:51",
+    "platform": "4",
+    "leg": 2
+  },
+  {
+    "serviceId": "FM-272",
+    "lineName": "Western Ghats Express (Next Service)",
+    "origin": "Mysuru Junction",
+    "destination": "Mangaluru Central",
+    "scheduledTime": "07:20",
+    "platform": "2",
+    "leg": 2
+  },
+  {
+    "serviceId": "FM-274",
+    "lineName": "Karavali Winter Special",
+    "origin": "Mysuru Junction",
+    "destination": "Mangaluru Central",
+    "scheduledTime": "08:35",
+    "platform": "3",
+    "leg": 2
+  },
+  {
+    "serviceId": "FM-276",
+    "lineName": "Malabar Coastal Express",
+    "origin": "Mysuru Junction",
+    "destination": "Mangaluru Central",
+    "scheduledTime": "10:15",
+    "platform": "2",
+    "leg": 2
+  },
+  {
+    "serviceId": "16585",
+    "lineName": "SMVB–Murdeshwar Express",
+    "origin": "Mysuru Junction",
+    "destination": "Mangaluru Central",
+    "scheduledTime": "14:20",
+    "platform": "2",
+    "leg": 2
+  },
+  {
+    "serviceId": "16515",
+    "lineName": "Karwar Express",
+    "origin": "Hassan Junction",
+    "destination": "Mangaluru Junction",
+    "scheduledTime": "11:10",
+    "platform": "1",
+    "leg": 2
+  },
+  {
+    "serviceId": "16575",
+    "lineName": "Gomateshwara Express",
+    "origin": "Hassan Junction",
+    "destination": "Mangaluru Junction",
+    "scheduledTime": "15:05",
+    "platform": "2",
+    "leg": 2
+  },
+  {
+    "serviceId": "07377",
+    "lineName": "Vijayapura–Mangaluru Special",
+    "origin": "Mysuru Junction",
+    "destination": "Mangaluru Central",
+    "scheduledTime": "21:15",
+    "platform": "3",
+    "leg": 2
+  },
+  {
+    "serviceId": "12008",
+    "lineName": "Shatabdi Express",
+    "origin": "Mysuru Junction",
+    "destination": "KSR Bengaluru",
+    "scheduledTime": "21:10",
+    "platform": "4",
+    "leg": 2
+  },
+  {
+    "serviceId": "22683",
+    "lineName": "Mysuru–Chennai SF Express",
+    "origin": "Mysuru Junction",
+    "destination": "Chennai Central",
+    "scheduledTime": "14:00",
+    "platform": "3",
+    "leg": 2
+  },
+  {
+    "serviceId": "16511",
+    "lineName": "Hassan–Bengaluru Express",
+    "origin": "Hassan Junction",
+    "destination": "KSR Bengaluru",
+    "scheduledTime": "06:40",
+    "platform": "2",
+    "leg": 2
+  },
+  {
+    "serviceId": "16512",
+    "lineName": "Bengaluru–Hassan Express",
+    "origin": "KSR Bengaluru",
+    "destination": "Hassan Junction",
+    "scheduledTime": "18:20",
+    "platform": "3",
+    "leg": 2
+  },
+  {
+    "serviceId": "17311",
+    "lineName": "Hubballi–Madgaon Express",
+    "origin": "Hubballi Jn",
+    "destination": "Madgaon Junction",
+    "scheduledTime": "22:30",
+    "platform": "2",
+    "leg": 2
+  },
+  {
+    "serviceId": "22692",
+    "lineName": "Rajdhani Express",
+    "origin": "New Delhi",
+    "destination": "KSR Bengaluru",
+    "scheduledTime": "17:00",
+    "platform": "3",
+    "leg": 2
+  },
+  {
+    "serviceId": "12951",
+    "lineName": "Mumbai Rajdhani",
+    "origin": "New Delhi",
+    "destination": "Mumbai Central",
+    "scheduledTime": "16:35",
+    "platform": "2",
+    "leg": 2
+  },
+  {
+    "serviceId": "12952",
+    "lineName": "Mumbai Rajdhani",
+    "origin": "Mumbai Central",
+    "destination": "New Delhi",
+    "scheduledTime": "17:00",
+    "platform": "1",
+    "leg": 2
+  },
+  {
+    "serviceId": "12137",
+    "lineName": "Punjab Mail",
+    "origin": "Chhatrapati Shivaji Maharaj Terminus",
+    "destination": "New Delhi",
+    "scheduledTime": "19:35",
+    "platform": "2",
+    "leg": 2
+  },
+  {
+    "serviceId": "12009",
+    "lineName": "Shatabdi Express",
+    "origin": "Mumbai Central",
+    "destination": "Ahmedabad Junction",
+    "scheduledTime": "06:25",
+    "platform": "3",
+    "leg": 2
+  },
+  {
+    "serviceId": "16573",
+    "lineName": "Mangaluru–Bengaluru Express",
+    "origin": "Mangaluru Central",
+    "destination": "KSR Bengaluru",
+    "scheduledTime": "06:05",
+    "platform": "1",
+    "leg": 2
+  },
+  {
+    "serviceId": "16574",
+    "lineName": "Bengaluru–Mangaluru Express",
+    "origin": "KSR Bengaluru",
+    "destination": "Mangaluru Central",
+    "scheduledTime": "22:30",
+    "platform": "3",
+    "leg": 2
+  },
+  {
+    "serviceId": "12685",
+    "lineName": "Matsyagandha Express",
+    "origin": "Madgaon Junction",
+    "destination": "KSR Bengaluru",
+    "scheduledTime": "05:15",
+    "platform": "2",
+    "leg": 2
+  },
+  {
+    "serviceId": "22685",
+    "lineName": "Yesvantpur–Lucknow Express",
+    "origin": "Yesvantpur Jn",
+    "destination": "Lucknow Charbagh",
+    "scheduledTime": "11:45",
+    "platform": "2",
+    "leg": 2
+  },
+  {
+    "serviceId": "FM-101",
+    "lineName": "Harbor Express",
+    "origin": "Harbor Central",
+    "destination": "Frostwick Junction",
+    "scheduledTime": "08:30",
+    "platform": "2",
+    "leg": 1
+  },
+  {
+    "serviceId": "FM-204",
+    "lineName": "Northpine Regional",
+    "origin": "Frostwick Junction",
+    "destination": "Northpine Terminal",
+    "scheduledTime": "08:50",
+    "platform": "2",
+    "leg": 2
+  }
+]

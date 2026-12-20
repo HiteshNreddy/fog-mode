@@ -13,6 +13,8 @@ import {
   StatusIndicator
 } from "../src/components";
 import { DesignSpecimen } from "../src/components/DesignSpecimen";
+import { StationCombobox } from "../src/components/StationCombobox";
+import stationsData from "../src/data/stations.json";
 
 describe("Milestone 4 UI primitives and preview", () => {
   it("renders Button variants and disabled state", () => {
@@ -42,11 +44,11 @@ describe("Milestone 4 UI primitives and preview", () => {
     );
 
     expect(html).toContain("fm-badge--safe");
-    expect(html).toContain("SAFE");
+    expect(html).toContain("Safe");
     expect(html).toContain("fm-badge--at-risk");
-    expect(html).toContain("AT_RISK");
+    expect(html).toContain("At risk");
     expect(html).toContain("fm-badge--missed");
-    expect(html).toContain("MISSED");
+    expect(html).toContain("Missed");
   });
 
   it("renders accessible form controls and feedback states", () => {
@@ -81,19 +83,18 @@ describe("Milestone 4 UI primitives and preview", () => {
   it("renders the editorial shell, Indian winter preview, and specimen", () => {
     const appHtml = renderToStaticMarkup(<App />);
     expect(appHtml).toContain("Fog Mode");
-    expect(appHtml).toContain("DEMO_SIMULATED");
-    expect(appHtml).toContain("/branding/wemakedevs-logo.png");
-    expect(appHtml).toContain("Built for Winter Hacks");
+    expect(appHtml).toContain("Demo data");
+    expect(appHtml).toContain("Change route");
+    expect(appHtml).toContain("Overview");
+    expect(appHtml).toContain("How Fog Mode checks your connection");
+    expect(appHtml).toContain("Change or create your trip");
+    expect(appHtml).toContain("Sample trips · Demo data");
     expect(appHtml).toContain("Bengaluru City");
     expect(appHtml).toContain("Mysuru Junction");
     expect(appHtml).toContain("Mangaluru Central");
-    expect(appHtml).toContain("Kaveri Express");
-    expect(appHtml).toContain("Western Ghats Express");
-    expect(appHtml).toContain("FM-272");
     expect(appHtml).toContain("fm-panorama");
     expect(appHtml).toContain("/art/train-desktop-flow.png");
     expect(appHtml).toContain("/art/train-mobile.png");
-    expect(appHtml).toContain("fm-chai-mascot");
     expect(appHtml).toContain("Skip to main content");
     expect(appHtml).toContain("fm-brand__logo");
     expect(appHtml).not.toContain("WinterMark");
@@ -114,7 +115,44 @@ describe("Milestone 4 UI primitives and preview", () => {
     const appHtml = renderToStaticMarkup(<App />);
     expect(appHtml).toContain('class="fm-snow-layer"');
     expect(appHtml.indexOf('class="fm-snow-layer"')).toBeLessThan(
-      appHtml.indexOf("fm-sky-band__inner")
+      appHtml.indexOf("fm-hero-scene__inner")
     );
+  });
+
+  it("shares the complete stations.json dataset across From, Transfer, and Final Destination comboboxes", () => {
+    const requiredCodes = [
+      "SBC",
+      "YPR",
+      "SMVB",
+      "MYS",
+      "MYA",
+      "HAS",
+      "SKLR",
+      "MAQ",
+      "MAJN",
+      "UBL",
+      "DWR",
+      "BGM",
+      "MAS",
+      "CBE",
+      "ERS"
+    ];
+    const codes = new Set(stationsData.map((s) => s.code));
+    for (const code of requiredCodes) {
+      expect(codes.has(code)).toBe(true);
+    }
+
+    const fromHtml = renderToStaticMarkup(
+      <StationCombobox label="From Station" value="KSR Bengaluru" onChange={() => {}} />
+    );
+    const transferHtml = renderToStaticMarkup(
+      <StationCombobox label="Transfer Station" value="Mysuru Junction" onChange={() => {}} />
+    );
+    const destHtml = renderToStaticMarkup(
+      <StationCombobox label="Final Destination" value="Mangaluru Central" onChange={() => {}} />
+    );
+    expect(fromHtml).toContain('role="combobox"');
+    expect(transferHtml).toContain('role="combobox"');
+    expect(destHtml).toContain('role="combobox"');
   });
 });

@@ -43,7 +43,8 @@ export class InMemoryAlertRepository implements AlertRepository {
     const updated: AlertEventRecord = {
       ...existing,
       notificationStatus,
-      notificationDetail
+      notificationDetail,
+      dispatched: true
     };
     this.byIdempotencyKey.set(idempotencyKey, updated);
     const idx = this.eventsInOrder.findIndex((item) => item.idempotencyKey === idempotencyKey);

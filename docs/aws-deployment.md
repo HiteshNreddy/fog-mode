@@ -78,6 +78,11 @@ Local development without `VITE_API_BASE_URL` continues proxying `/api` to `http
 > **WARNING — Hackathon Demo Scope Only:** Do not use this deployment configuration in production or submit real personal data.
 
 - **No Authentication or Authorization:** The current API Gateway HTTP API routes (`/health`, `/scenarios`, `/trips`, `/trips/{tripId}`, `/trips/{tripId}/simulate`, `/monitor/run`) are publicly accessible with no authentication or authorization controls.
+- **Defense-in-Depth Throttling (Not Authentication):**
+  - API Gateway applies conservative stage throttling (`DefaultRouteSettings`: burst `20` / rate `10`) and stricter per-route throttling on `POST /monitor/run` (burst `2` / rate `1`).
+  - The API router applies a configurable warm-container cooldown on `POST /monitor/run` (`MONITOR_RUN_COOLDOWN_SECONDS`, default `10`; `0` disables caching) that returns the previous `MonitorRunResult` within the cooldown window.
+  - `ENABLE_PUBLIC_MONITOR_RUN` (SAM parameter `EnablePublicMonitorRun`, default `"true"` to keep the demo "Run Monitor Sweep" button working) can be set to `"false"` so `POST /monitor/run` returns `404 NOT_FOUND`. Production deployments should set `EnablePublicMonitorRun=false` and rely on the EventBridge schedule only.
+  - These controls reduce abuse and cost; they are **NOT** authentication or authorization.
 - **CORS Is Not Authentication:** Configured `AllowedCorsOrigin` headers only instruct compliant web browsers which frontend origins may read responses; CORS does not block or authenticate direct API requests from CLI tools, scripts, or servers.
 - **Simulated Hackathon Demonstration Only:** This configuration is intended strictly for the simulated (`DEMO_SIMULATED`) WeMakeDevs × AWS Winter Hacks demonstration environment.
 - **Do Not Submit Real Passenger or Sensitive Personal Data:** Never enter real passenger identities, live travel itineraries, real contact email addresses beyond explicit opt-in demo testing, or sensitive/confidential data.

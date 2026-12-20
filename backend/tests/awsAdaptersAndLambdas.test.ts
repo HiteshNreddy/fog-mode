@@ -452,4 +452,140 @@ describe("Milestone 6 AWS adapters and Lambda handlers", () => {
     const activeTrips = await container.tripRepository.listActive();
     expect(activeTrips.map((t) => t.tripId)).toEqual([eligibleRes.trip.tripId]);
   });
+
+  it("persists the simulation override on TripRecord after createTrip and simulateTrip", async () => {
+    const container = createRuntimeContainer({
+      env: {},
+      clock: () => new Date("2026-12-17T08:15:00Z")
+    });
+
+    const created = await container.tripService.createTrip({
+      journey: SAMPLE_JOURNEY,
+      scenarioId: "clear-morning",
+      now: "2026-12-17T08:15:00Z",
+      lastUpdateAt: "2026-12-17T08:14:00Z"
+    });
+    expect(created.trip.simulation).toEqual({
+      delayMin: SAMPLE_JOURNEY.leg1.estimatedDelayMin,
+      lastUpdateAt: "2026-12-17T08:14:00.000Z",
+      leg2DelayMin: SAMPLE_JOURNEY.leg2.estimatedDelayMin,
+      recordedAt: "2026-12-17T08:15:00.000Z"
+    });
+
+    const simulated = await container.tripService.simulateTrip(created.trip.tripId, {
+      delayMin: 18,
+      feedAgeMin: 12,
+      now: "2026-12-17T08:20:00Z"
+    });
+    expect(simulated.trip.simulation).toEqual({
+      delayMin: 18,
+      lastUpdateAt: "2026-12-17T08:08:00.000Z",
+      leg2DelayMin: SAMPLE_JOURNEY.leg2.estimatedDelayMin,
+      recordedAt: "2026-12-17T08:20:00.000Z"
+    });
+
+    const persisted = await container.tripRepository.getById(created.trip.tripId);
+    expect(persisted?.simulation).toEqual({
+      delayMin: 18,
+      lastUpdateAt: "2026-12-17T08:08:00.000Z",
+      leg2DelayMin: SAMPLE_JOURNEY.leg2.estimatedDelayMin,
+      recordedAt: "2026-12-17T08:20:00.000Z"
+    });
+  });
+
+  it("rehydrates warm monitor container on recordedAt even when a newer stale simulation has an older lastUpdateAt", async () => {
+    const apiContainer = createRuntimeContainer({
+      env: {},
+      clock: () => new Date("2026-12-17T08:15:00Z")
+    });
+
+    const created = await apiContainer.tripService.createTrip({
+      journey: SAMPLE_JOURNEY,
+      scenarioId: "clear-morning",
+      now: "2026-12-17T08:15:00Z",
+      lastUpdateAt: "2026-12-17T08:14:00Z"
+    });
+    const tripId = created.trip.tripId;
+
+    // Warm monitor container caches the earlier FRESH override (1 min old, recordedAt 08:15Z).
+    const monitorFeed = new SimulatedFeedProvider();
+    monitorFeed.setTripSimulation(tripId, {
+      delayMin: 2,
+      lastUpdateAt: "2026-12-17T08:14:00.000Z",
+      leg2DelayMin: SAMPLE_JOURNEY.leg2.estimatedDelayMin,
+      recordedAt: "2026-12-17T08:15:00.000Z"
+    });
+
+    // API Lambda later persists a STALE simulation (feedAgeMin 24 -> older lastUpdateAt 07:56Z,
+    // but newer recordedAt 08:20Z).
+    const updated = await apiContainer.tripService.simulateTrip(tripId, {
+      delayMin: 6,
+      feedAgeMin: 24,
+      now: "2026-12-17T08:20:00Z"
+    });
+    expect(updated.trip.assessment.dataSource.isStale).toBe(true);
+
+    const warmMonitorService = new TripService({
+      tripRepository: apiContainer.tripRepository,
+      alertRepository: apiContainer.alertRepository,
+      alertEngine: apiContainer.alertEngine,
+      feedProvider: monitorFeed,
+      timetable: DEMO_TIMETABLE,
+      clock: () => new Date("2026-12-17T08:21:00Z")
+    });
+
+    const persistedLatest = await apiContainer.tripRepository.getById(tripId);
+    expect(persistedLatest).not.toBeNull();
+
+    const outcome = await warmMonitorService.evaluateExistingTrip(
+      persistedLatest!,
+      "2026-12-17T08:21:00Z"
+    );
+    expect(outcome.trip.currentDelayMin).toBe(6);
+    expect(outcome.trip.assessment.dataSource.isStale).toBe(true);
+    expect(monitorFeed.getTripSimulation(tripId)).toEqual({
+      delayMin: 6,
+      lastUpdateAt: "2026-12-17T07:56:00.000Z",
+      leg2DelayMin: SAMPLE_JOURNEY.leg2.estimatedDelayMin,
+      recordedAt: "2026-12-17T08:20:00.000Z"
+    });
+  });
+
+  it("tags SNS alerts with LIVE mode instead of DEMO_SIMULATED when alert.dataSourceMode is LIVE", async () => {
+    const sent: Array<unknown> = [];
+    const adapter = new SnsNotificationAdapter({
+      topicArn: "arn:aws:sns:ap-south-1:123456789012:fog-mode-dev-alerts",
+      client: {
+        send: vi.fn(async (cmd) => {
+          sent.push(cmd);
+          return { MessageId: "msg-live-1" };
+        })
+      }
+    });
+
+    const result = await adapter.dispatch({
+      alert: {
+        alertId: "alt_live",
+        tripId: "trp_live",
+        idempotencyKey: "trip:trp_live:epoch:0:SAFE->AT_RISK",
+        previousState: "SAFE",
+        currentState: "AT_RISK",
+        transitionType: "ESCALATION_TO_AT_RISK",
+        summary: "[LIVE] Margin dropped",
+        notificationStatus: "RECORDED_LOCAL",
+        notificationDetail: "pending",
+        dataSourceMode: "LIVE",
+        createdAt: "2026-12-17T08:16:00.000Z"
+      },
+      recipientEmail: "ops@example.com"
+    });
+
+    expect(result.status).toBe("PUBLISHED_SNS");
+    expect(result.detail).toContain("[LIVE]");
+    const publishInput = (sent[0] as { input: { Subject: string; Message: string; MessageAttributes: { dataSourceMode: { StringValue: string } } } }).input;
+    expect(publishInput.Subject).toContain("[LIVE]");
+    expect(publishInput.Subject).not.toContain("DEMO_SIMULATED");
+    expect(publishInput.Message).not.toContain("DEMO_SIMULATED");
+    expect(publishInput.MessageAttributes.dataSourceMode.StringValue).toBe("LIVE");
+  });
 });
